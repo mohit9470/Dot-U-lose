@@ -1,0 +1,6 @@
+{
+  "name": "DotMatrix",
+  "description": "AMOLED-efficient dot-matrix wallpaper studio featuring static geometric grids, halftone waves, live tilt/touch/charging grids, and atmosphere photo filters.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

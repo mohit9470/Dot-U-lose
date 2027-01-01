@@ -1,0 +1,54 @@
+<resources>
+    <string name="app_name">DotMatrix</string>
+    <string name="live_wallpaper_name">DotMatrix Live Grid</string>
+    <string name="live_wallpaper_description">Interactive AMOLED dot-matrix wallpaper reacting to touch, tilt, and charging status.</string>
+
+    <string name="nav_studio">Studio</string>
+    <string name="nav_gallery">Gallery</string>
+    <string name="nav_saved">Saved</string>
+
+    <string name="style_static">Matrix</string>
+    <string name="style_halftone">Halftone</string>
+    <string name="style_live">Live</string>
+    <string name="style_atmosphere">Atmosphere</string>
+
+    <string name="action_apply">Apply</string>
+    <string name="action_save_preset">Save</string>
+    <string name="action_export_png">Export PNG</string>
+    <string name="action_set_live">Set Live Wallpaper</string>
+    <string name="action_home_screen">Home Screen</string>
+    <string name="action_lock_screen">Lock Screen</string>
+    <string name="action_both_screens">Home &amp; Lock</string>
+    <string name="action_pick_photo">Pick Photo</string>
+    <string name="action_preview_overlay">Preview Icons</string>
+    <string name="action_hide_overlay">Hide Icons</string>
+    <string name="action_load_studio">Edit</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_duplicate">Duplicate</string>
+    <string name="action_randomize">Shuffle</string>
+    <string name="action_reset">Reset</string>
+    <string name="action_cancel">Cancel</string>
+
+    <string name="empty_saved_title">No Saved Presets</string>
+    <string name="empty_saved_subtitle">Craft a dot matrix in Studio or tap any Gallery style and save it to your local vault.</string>
+    <string name="empty_saved_cta">Open Studio</string>
+
+    <string name="section_palette">Color Palette</string>
+    <string name="section_geometry">Grid Geometry</string>
+    <string name="section_pattern">Halftone Wave</string>
+    <string name="section_interactivity">Live Reactivity</string>
+    <string name="section_atmosphere">Atmosphere Filter</string>
+    <string name="section_telemetry">AMOLED &amp; Legibility</string>
+    <string name="section_custom_colors">Tone Colors</string>
+
+    <string name="cd_toggle_favorite">Toggle favorite</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_randomize">Randomize preset</string>
+    <string name="cd_preview_overlay">Toggle home screen overlay preview</string>
+    <string name="cd_fullscreen_preview">Expand full preview</string>
+    <string name="cd_color_swatch">Select color swatch</string>
+    <string name="cd_source_photo">Select atmosphere source photo</string>
+    <string name="cd_apply_wallpaper">Apply wallpaper</string>
+    <string name="cd_delete_preset">Delete saved preset</string>
+    <string name="cd_save_preset">Save preset to vault</string>
+</resources>
