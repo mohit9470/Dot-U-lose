@@ -10,11 +10,83 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 
+import java.util.Calendar
+import java.util.Locale
+
 enum class DotStyle(val label: String, val subtitle: String, val code: String) {
     STATIC_MATRIX("Matrix", "Uniform geometric grid", "01"),
     HALFTONE_WAVE("Halftone", "Gradient & wave density", "02"),
     LIVE_INTERACTIVE("Live", "Touch, tilt & charging", "03"),
     ATMOSPHERE_PHOTO("Atmosphere", "Dot-matrix glass filter", "04"),
+    YEAR_CALENDAR("Year", "365-day progress calendar", "05"),
+}
+
+enum class CalendarLayout(val label: String) {
+    GRID("Grid"),
+    MONTHS("Months"),
+}
+
+data class YearProgressInfo(
+    val year: Int,
+    val dayOfYear: Int,
+    val totalDays: Int,
+    val daysPerMonth: IntArray,
+) {
+    val daysRemaining: Int get() = (totalDays - dayOfYear).coerceAtLeast(0)
+    val progressPercent: Float get() = ((dayOfYear.toFloat() / totalDays.coerceAtLeast(1)) * 100f).coerceIn(0f, 100f)
+
+    override fun equals(other: Any?): Boolean =
+        other is YearProgressInfo &&
+            year == other.year &&
+            dayOfYear == other.dayOfYear &&
+            totalDays == other.totalDays &&
+            daysPerMonth.contentEquals(other.daysPerMonth)
+
+    override fun hashCode(): Int {
+        var result = year
+        result = 31 * result + dayOfYear
+        result = 31 * result + totalDays
+        result = 31 * result + daysPerMonth.contentHashCode()
+        return result
+    }
+}
+
+object YearCalendarCalculator {
+    val monthLabels: List<String> = listOf(
+        "JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+        "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
+    )
+
+    fun isLeapYear(year: Int): Boolean =
+        (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
+
+    fun daysPerMonthFor(year: Int): IntArray = intArrayOf(
+        31,
+        if (isLeapYear(year)) 29 else 28,
+        31, 30, 31, 30,
+        31, 31, 30, 31, 30, 31,
+    )
+
+    fun compute(calendar: Calendar = Calendar.getInstance()): YearProgressInfo {
+        val year = calendar.get(Calendar.YEAR)
+        val totalDays = if (isLeapYear(year)) 366 else 365
+        val dayOfYear = calendar.get(Calendar.DAY_OF_YEAR).coerceIn(1, totalDays)
+        return YearProgressInfo(
+            year = year,
+            dayOfYear = dayOfYear,
+            totalDays = totalDays,
+            daysPerMonth = daysPerMonthFor(year),
+        )
+    }
+
+    fun formatSummary(info: YearProgressInfo): String = String.format(
+        Locale.US,
+        "%d · DAY %d/%d · %.0f%%",
+        info.year,
+        info.dayOfYear,
+        info.totalDays,
+        info.progressPercent,
+    )
 }
 
 enum class DotShape(val label: String) {
@@ -401,6 +473,46 @@ object PresetCatalog {
                 seed = 1212,
             ),
         ),
+        DotPreset(
+            id = "curated_year_amoled",
+            name = "Year Progress",
+            tag = "Calendar Grid",
+            config = DotConfig(
+                style = DotStyle.YEAR_CALENDAR,
+                spacingDp = 16f,
+                dotSizeRatio = 0.62f,
+                shape = DotShape.CIRCLE,
+                calendarLayout = CalendarLayout.GRID,
+                calendarHighlightToday = true,
+                calendarShowLabel = true,
+                calendarAccentFill = false,
+                backgroundColor = 0xFF000000.toInt(),
+                dotColor = 0xFF222222.toInt(),
+                accentColor = 0xFFD71921.toInt(),
+                paletteId = "cyber_crimson",
+                seed = 1313,
+            ),
+        ),
+        DotPreset(
+            id = "curated_year_eink",
+            name = "E-Ink Year",
+            tag = "12 Months",
+            config = DotConfig(
+                style = DotStyle.YEAR_CALENDAR,
+                spacingDp = 16f,
+                dotSizeRatio = 0.66f,
+                shape = DotShape.CIRCLE,
+                calendarLayout = CalendarLayout.MONTHS,
+                calendarHighlightToday = true,
+                calendarShowLabel = true,
+                calendarAccentFill = false,
+                backgroundColor = 0xFFF4EFE6.toInt(),
+                dotColor = 0xFFCFC6B8.toInt(),
+                accentColor = 0xFFB84A39.toInt(),
+                paletteId = "retro_eink",
+                seed = 1414,
+            ),
+        ),
     )
 
     fun paletteById(id: String): DotPalette =
@@ -441,6 +553,12 @@ data class DotConfig(
     val accentColor: Int = 0xFFD71921.toInt(),
     val paletteId: String = "cyber_crimson",
     val seed: Int = 101,
+    val memoryTrailConfig: MemoryTrailConfig = MemoryTrailConfig(),
+    val memoryPoints: List<MemoryPoint> = emptyList(),
+    val calendarLayout: CalendarLayout = CalendarLayout.GRID,
+    val calendarHighlightToday: Boolean = true,
+    val calendarShowLabel: Boolean = true,
+    val calendarAccentFill: Boolean = false,
 ) {
     fun toJson(): String = JSONObject().apply {
         put("style", style.name)
@@ -466,6 +584,14 @@ data class DotConfig(
         put("accentColor", accentColor)
         put("paletteId", paletteId)
         put("seed", seed)
+        put("memoryTrailConfig", memoryTrailConfig.toJsonObject())
+        if (memoryPoints.isNotEmpty()) {
+            put("memoryPoints", MemoryPoint.listToJson(memoryPoints))
+        }
+        put("calendarLayout", calendarLayout.name)
+        put("calendarHighlightToday", calendarHighlightToday)
+        put("calendarShowLabel", calendarShowLabel)
+        put("calendarAccentFill", calendarAccentFill)
     }.toString()
 
     companion object {
@@ -495,6 +621,18 @@ data class DotConfig(
                 accentColor = o.optInt("accentColor", 0xFFD71921.toInt()),
                 paletteId = o.optString("paletteId", "cyber_crimson"),
                 seed = o.optInt("seed", 101),
+                memoryTrailConfig = o.optJSONObject("memoryTrailConfig")
+                    ?.let { MemoryTrailConfig.fromJsonObject(it) }
+                    ?: MemoryTrailConfig(),
+                memoryPoints = if (o.has("memoryPoints")) {
+                    MemoryPoint.listFromJson(o.optString("memoryPoints"))
+                } else {
+                    emptyList()
+                },
+                calendarLayout = enumOrDefault(o.optString("calendarLayout"), CalendarLayout.GRID),
+                calendarHighlightToday = o.optBoolean("calendarHighlightToday", true),
+                calendarShowLabel = o.optBoolean("calendarShowLabel", true),
+                calendarAccentFill = o.optBoolean("calendarAccentFill", false),
             )
         }.getOrDefault(DotConfig())
 
@@ -529,7 +667,13 @@ object TelemetryCalculator {
             DotStyle.ATMOSPHERE_PHOTO -> config.dotSizeRatio * 0.55f
             else -> config.dotSizeRatio
         }.coerceIn(0.08f, 0.95f)
-        val dotAreaFraction = (effectiveRatio * effectiveRatio * shapeFactor).coerceIn(0.01f, 0.92f)
+        val trailPenalty = if (config.memoryTrailConfig.enabled && config.memoryPoints.isNotEmpty()) {
+            (config.memoryPoints.size * 0.0022f * config.memoryTrailConfig.clusterSize * config.memoryTrailConfig.opacity)
+                .coerceIn(0f, 0.09f)
+        } else {
+            0f
+        }
+        val dotAreaFraction = (effectiveRatio * effectiveRatio * shapeFactor + trailPenalty).coerceIn(0.01f, 0.94f)
 
         val bgDarkness = (1f - bgLum.pow(0.45f)).coerceIn(0f, 1f)
         val amoledOff = ((1f - dotAreaFraction) * bgDarkness * 100f).coerceIn(0f, 99.6f)

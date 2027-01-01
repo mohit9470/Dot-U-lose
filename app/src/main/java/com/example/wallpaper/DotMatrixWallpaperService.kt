@@ -9,6 +9,7 @@ import android.service.wallpaper.WallpaperService
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import com.example.data.ActiveWallpaperStore
+import com.example.data.MemoryTrailStore
 import com.example.engine.AtmosphereProcessor
 import com.example.engine.AtmosphereSourceBitmap
 import com.example.engine.BatteryMonitor
@@ -20,6 +21,9 @@ import com.example.engine.TiltReading
 import com.example.engine.TouchRipple
 import com.example.model.DotConfig
 import com.example.model.DotStyle
+import com.example.model.MemoryPoint
+import com.example.model.MemoryTrailGenerator
+import com.example.model.YearCalendarCalculator
 
 /**
  * Genuine Android Live Wallpaper engine powered by [DotRenderer].
@@ -33,13 +37,17 @@ class DotMatrixWallpaperService : WallpaperService() {
         private val renderer = DotRenderer()
         private val prefs: SharedPreferences =
             getSharedPreferences(ActiveWallpaperStore.PREFS_NAME, Context.MODE_PRIVATE)
+        private val trailPrefs: SharedPreferences =
+            getSharedPreferences(MemoryTrailStore.PREFS_NAME, Context.MODE_PRIVATE)
 
         private var config: DotConfig = ActiveWallpaperStore.load(this@DotMatrixWallpaperService)
+        private var memoryPoints: List<MemoryPoint> = MemoryTrailStore.loadPoints(this@DotMatrixWallpaperService)
         private var atmosphereBitmap: AtmosphereSourceBitmap? = null
         private var surfaceWidth = 0
         private var surfaceHeight = 0
         private var visible = false
         private val startClock = SystemClock.uptimeMillis()
+        private var lastDrawnDayOfYear = -1
 
         private var tilt = TiltReading()
         private var battery = BatteryReading()
@@ -59,6 +67,13 @@ class DotMatrixWallpaperService : WallpaperService() {
             }
         }
 
+        private val trailPrefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == MemoryTrailStore.KEY_POINTS_JSON || key == MemoryTrailStore.KEY_CONFIG_JSON) {
+                reloadMemoryTrail()
+                drawFrame()
+            }
+        }
+
         private val drawRunnable = object : Runnable {
             override fun run() {
                 drawFrame()
@@ -70,6 +85,7 @@ class DotMatrixWallpaperService : WallpaperService() {
             super.onCreate(surfaceHolder)
             setTouchEventsEnabled(true)
             prefs.registerOnSharedPreferenceChangeListener(prefsListener)
+            trailPrefs.registerOnSharedPreferenceChangeListener(trailPrefsListener)
             reloadConfig()
         }
 
@@ -100,22 +116,41 @@ class DotMatrixWallpaperService : WallpaperService() {
         }
 
         override fun onTouchEvent(event: MotionEvent) {
-            if (
-                config.style == DotStyle.LIVE_INTERACTIVE &&
-                config.touchRipple &&
-                (event.action == MotionEvent.ACTION_DOWN || event.action == MotionEvent.ACTION_POINTER_DOWN) &&
-                surfaceWidth > 0 && surfaceHeight > 0
-            ) {
-                val now = elapsedSec()
-                ripples.add(
-                    TouchRipple(
-                        xFraction = (event.x / surfaceWidth.toFloat()).coerceIn(0f, 1f),
-                        yFraction = (event.y / surfaceHeight.toFloat()).coerceIn(0f, 1f),
-                        startTimeSec = now,
-                    ),
-                )
-                if (ripples.size > 6) ripples.removeAt(0)
-                if (visible) {
+            val isTapDown = event.action == MotionEvent.ACTION_DOWN ||
+                event.action == MotionEvent.ACTION_POINTER_DOWN
+            if (isTapDown && surfaceWidth > 0 && surfaceHeight > 0) {
+                val xFrac = (event.x / surfaceWidth.toFloat()).coerceIn(0f, 1f)
+                val yFrac = (event.y / surfaceHeight.toFloat()).coerceIn(0f, 1f)
+                var shouldRedraw = false
+
+                if (config.style == DotStyle.LIVE_INTERACTIVE && config.touchRipple) {
+                    val now = elapsedSec()
+                    ripples.add(
+                        TouchRipple(
+                            xFraction = xFrac,
+                            yFraction = yFrac,
+                            startTimeSec = now,
+                        ),
+                    )
+                    if (ripples.size > 6) ripples.removeAt(0)
+                    shouldRedraw = true
+                }
+
+                if (config.memoryTrailConfig.enabled) {
+                    val point = MemoryTrailGenerator.createPoint(
+                        xFraction = xFrac,
+                        yFraction = yFrac,
+                        config = config,
+                    )
+                    memoryPoints = MemoryTrailStore.appendPoint(
+                        context = this@DotMatrixWallpaperService,
+                        point = point,
+                        maxPatterns = config.memoryTrailConfig.maxPatterns,
+                    )
+                    shouldRedraw = true
+                }
+
+                if (shouldRedraw && visible) {
                     handler.removeCallbacks(drawRunnable)
                     drawFrame()
                     scheduleNextFrame()
@@ -129,11 +164,21 @@ class DotMatrixWallpaperService : WallpaperService() {
             tiltMonitor.stop()
             batteryMonitor.stop()
             prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
+            trailPrefs.unregisterOnSharedPreferenceChangeListener(trailPrefsListener)
             super.onDestroy()
         }
 
+        private fun reloadMemoryTrail() {
+            val storedTrailConfig = MemoryTrailStore.loadConfig(this@DotMatrixWallpaperService)
+            config = config.copy(memoryTrailConfig = storedTrailConfig)
+            memoryPoints = MemoryTrailStore.loadPoints(this@DotMatrixWallpaperService)
+        }
+
         private fun reloadConfig() {
-            config = ActiveWallpaperStore.load(this@DotMatrixWallpaperService)
+            val baseConfig = ActiveWallpaperStore.load(this@DotMatrixWallpaperService)
+            val storedTrailConfig = MemoryTrailStore.loadConfig(this@DotMatrixWallpaperService)
+            config = baseConfig.copy(memoryTrailConfig = storedTrailConfig)
+            memoryPoints = MemoryTrailStore.loadPoints(this@DotMatrixWallpaperService)
             atmosphereBitmap = if (config.style == DotStyle.ATMOSPHERE_PHOTO) {
                 AtmosphereProcessor.loadBlockingForService(
                     this@DotMatrixWallpaperService,
@@ -191,7 +236,9 @@ class DotMatrixWallpaperService : WallpaperService() {
                             batteryLevel = battery.level,
                             ripples = ripples.toList(),
                         ),
+                        memoryTrailPoints = memoryPoints,
                     )
+                    lastDrawnDayOfYear = YearCalendarCalculator.compute().dayOfYear
                 }
             } finally {
                 if (canvas != null) {

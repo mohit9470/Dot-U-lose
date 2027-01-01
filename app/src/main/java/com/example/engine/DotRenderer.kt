@@ -5,13 +5,19 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Typeface
 import com.example.model.AtmosphereTint
+import com.example.model.CalendarLayout
 import com.example.model.DotConfig
 import com.example.model.DotShape
 import com.example.model.DotStyle
 import com.example.model.GridLayout
 import com.example.model.HalftonePattern
+import com.example.model.MemoryPoint
+import com.example.model.MemoryTrailGenerator
 import com.example.model.TelemetryCalculator
+import com.example.model.YearCalendarCalculator
+import com.example.model.YearProgressInfo
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -47,6 +53,19 @@ class DotRenderer {
     private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val diamondPath = Path()
     private val rectF = RectF()
+    private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.MONOSPACE
+        textAlign = Paint.Align.CENTER
+    }
+    private val monthLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.MONOSPACE
+        textAlign = Paint.Align.LEFT
+    }
+    private val memDx = FloatArray(MemoryTrailGenerator.MAX_PARTICLES_PER_CLUSTER)
+    private val memDy = FloatArray(MemoryTrailGenerator.MAX_PARTICLES_PER_CLUSTER)
+    private val memRad = FloatArray(MemoryTrailGenerator.MAX_PARTICLES_PER_CLUSTER)
+    private val memAlpha = FloatArray(MemoryTrailGenerator.MAX_PARTICLES_PER_CLUSTER)
+    private val memIsRing = BooleanArray(MemoryTrailGenerator.MAX_PARTICLES_PER_CLUSTER)
 
     fun draw(
         canvas: Canvas,
@@ -57,11 +76,42 @@ class DotRenderer {
         atmosphereBitmap: AtmosphereSourceBitmap? = null,
         liveState: LiveFrameState = LiveFrameState(),
         spacingScale: Float = 1f,
+        memoryTrailPoints: List<MemoryPoint> = emptyList(),
+        yearProgressOverride: YearProgressInfo? = null,
     ) {
         canvas.drawColor(config.backgroundColor)
         if (width <= 1f || height <= 1f) return
 
         val spacingPx = (config.spacingDp * density * spacingScale).coerceAtLeast(6f)
+        val isDarkBg = TelemetryCalculator.isDarkColor(config.backgroundColor)
+
+        if (config.style == DotStyle.YEAR_CALENDAR) {
+            val progress = yearProgressOverride ?: YearCalendarCalculator.compute()
+            drawYearCalendar(
+                canvas = canvas,
+                width = width,
+                height = height,
+                density = density,
+                config = config,
+                progress = progress,
+                isDarkBg = isDarkBg,
+            )
+            val activeTrail = if (memoryTrailPoints.isNotEmpty()) memoryTrailPoints else config.memoryPoints
+            if (config.memoryTrailConfig.enabled && activeTrail.isNotEmpty()) {
+                drawMemoryTrail(
+                    canvas = canvas,
+                    width = width,
+                    height = height,
+                    density = density,
+                    spacingPx = spacingPx,
+                    config = config,
+                    points = activeTrail,
+                    isDarkBg = isDarkBg,
+                )
+            }
+            return
+        }
+
         val baseRadius = (spacingPx * 0.5f * config.dotSizeRatio).coerceAtLeast(1.0f)
         val rowStep = if (config.gridLayout == GridLayout.STAGGERED) spacingPx * 0.866f else spacingPx
         val aspect = width / height
@@ -73,7 +123,6 @@ class DotRenderer {
         val startX = (width - gridWidth) * 0.5f
         val startY = (height - gridHeight) * 0.5f
 
-        val isDarkBg = TelemetryCalculator.isDarkColor(config.backgroundColor)
         val activeRipples = if (config.style == DotStyle.LIVE_INTERACTIVE && config.touchRipple) {
             liveState.ripples.filter { liveState.timeSec - it.startTimeSec in 0f..1.85f }
         } else {
@@ -242,6 +291,250 @@ class DotRenderer {
                             0f
                         }
                         drawSingleDot(canvas, cx, cy, rad, dotColor, config.shape, glow)
+                    }
+                    DotStyle.YEAR_CALENDAR -> Unit
+                }
+            }
+        }
+
+        val activeTrail = if (memoryTrailPoints.isNotEmpty()) memoryTrailPoints else config.memoryPoints
+        if (config.memoryTrailConfig.enabled && activeTrail.isNotEmpty()) {
+            drawMemoryTrail(
+                canvas = canvas,
+                width = width,
+                height = height,
+                density = density,
+                spacingPx = spacingPx,
+                config = config,
+                points = activeTrail,
+                isDarkBg = isDarkBg,
+            )
+        }
+    }
+
+    private fun drawMemoryTrail(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        density: Float,
+        spacingPx: Float,
+        config: DotConfig,
+        points: List<MemoryPoint>,
+        isDarkBg: Boolean,
+    ) {
+        val trailCfg = config.memoryTrailConfig
+        val maxDraw = trailCfg.maxPatterns.coerceIn(4, 64)
+        val startIndex = (points.size - maxDraw).coerceAtLeast(0)
+        val spreadBase = (spacingPx * 2.5f).coerceIn(22f * density, 72f * density)
+        val particleBaseRad = (spacingPx * 0.23f).coerceIn(1.8f, 9.5f * density)
+        val baseOpacity = trailCfg.opacity.coerceIn(0.15f, 1f)
+        val countTotal = (points.size - startIndex).coerceAtLeast(1)
+
+        for (idx in startIndex until points.size) {
+            val point = points[idx]
+            val agePosition = (idx - startIndex).toFloat() / countTotal.toFloat()
+            val recencyFade = 0.58f + 0.42f * agePosition
+            val originX = point.xFraction * width
+            val originY = point.yFraction * height
+            val particleCount = MemoryTrailGenerator.generateOffsets(
+                point = point,
+                spreadPx = spreadBase,
+                outDx = memDx,
+                outDy = memDy,
+                outRadiusFactor = memRad,
+                outAlphaFactor = memAlpha,
+                outIsRing = memIsRing,
+            )
+            // Respect current palette color choice while blending lightly with stored point tint
+            val targetPaletteColor = if (trailCfg.useAccentColor) config.accentColor else config.dotColor
+            val clusterColor = TelemetryCalculator.blendColor(point.colorInt, targetPaletteColor, 0.35f)
+            val r = Color.red(clusterColor)
+            val g = Color.green(clusterColor)
+            val b = Color.blue(clusterColor)
+
+            for (p in 0 until particleCount) {
+                val px = originX + memDx[p]
+                val py = originY + memDy[p]
+                val rad = (particleBaseRad * memRad[p] * (0.72f + 0.52f * point.clusterSize)).coerceAtLeast(1.1f)
+                val alphaFloat = (baseOpacity * recencyFade * memAlpha[p] * (0.45f + 0.55f * trailCfg.intensity))
+                    .coerceIn(0.05f, 0.96f)
+                val alphaInt = (alphaFloat * 255f).toInt().coerceIn(8, 245)
+                val drawColor = Color.argb(alphaInt, r, g, b)
+
+                if (trailCfg.glowEnabled && isDarkBg && p < 6 && alphaFloat > 0.25f) {
+                    val glowAlpha = (alphaInt * 0.24f).toInt().coerceIn(4, 54)
+                    glowPaint.color = Color.argb(glowAlpha, r, g, b)
+                    canvas.drawCircle(px, py, rad * 2.15f, glowPaint)
+                }
+
+                if (memIsRing[p]) {
+                    ringPaint.color = drawColor
+                    ringPaint.strokeWidth = max(1.0f, rad * 0.32f)
+                    canvas.drawCircle(px, py, rad * 0.95f, ringPaint)
+                } else {
+                    drawSingleDot(
+                        canvas = canvas,
+                        cx = px,
+                        cy = py,
+                        radius = rad,
+                        color = drawColor,
+                        shape = config.shape,
+                        glowStrength = 0f,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun drawYearCalendar(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        density: Float,
+        config: DotConfig,
+        progress: YearProgressInfo,
+        isDarkBg: Boolean,
+    ) {
+        val foregroundColor = if (isDarkBg) Color.rgb(242, 242, 245) else Color.rgb(28, 32, 38)
+        val passedColor = if (config.calendarAccentFill) config.accentColor else foregroundColor
+        val remainingColor = if (isDarkBg) {
+            TelemetryCalculator.blendColor(config.backgroundColor, config.dotColor, 0.92f)
+        } else {
+            config.dotColor
+        }
+        val todayColor = if (config.calendarHighlightToday) config.accentColor else passedColor
+        val showText = config.calendarShowLabel && min(width, height) >= 160f
+
+        val horizontalPad = width * 0.12f
+        val topPad = if (showText) height * 0.21f else height * 0.16f
+        val bottomPad = height * 0.15f
+        val availW = (width - horizontalPad * 2f).coerceAtLeast(40f)
+        val availH = (height - topPad - bottomPad).coerceAtLeast(40f)
+
+        if (config.calendarLayout == CalendarLayout.GRID) {
+            val cols = 15
+            val rows = (progress.totalDays + cols - 1) / cols
+            val cellSize = min(availW / cols.toFloat(), availH / rows.toFloat())
+            val gridW = cols * cellSize
+            val gridH = rows * cellSize
+            val startX = (width - gridW) * 0.5f + cellSize * 0.5f
+            val startY = topPad + (availH - gridH) * 0.5f + cellSize * 0.5f
+            val radius = (cellSize * 0.42f * (0.45f + config.dotSizeRatio * 0.55f)).coerceAtLeast(1.4f)
+
+            if (showText) {
+                labelPaint.color = TelemetryCalculator.blendColor(config.backgroundColor, foregroundColor, 0.78f)
+                labelPaint.textSize = (cellSize * 0.76f).coerceIn(10f * density, 15f * density)
+                labelPaint.letterSpacing = 0.16f
+                val summary = YearCalendarCalculator.formatSummary(progress)
+                val labelY = (startY - cellSize * 1.15f).coerceAtLeast(labelPaint.textSize + 8f)
+                canvas.drawText(summary, width * 0.5f, labelY, labelPaint)
+            }
+
+            for (dayIndex in 0 until progress.totalDays) {
+                val dayNumber = dayIndex + 1
+                val row = dayIndex / cols
+                val col = dayIndex % cols
+                val cx = startX + col * cellSize
+                val cy = startY + row * cellSize
+                when {
+                    dayNumber < progress.dayOfYear -> {
+                        drawSingleDot(canvas, cx, cy, radius, passedColor, config.shape, 0f)
+                    }
+                    dayNumber == progress.dayOfYear -> {
+                        val todayGlow = if (isDarkBg && config.calendarHighlightToday) 0.45f else 0f
+                        drawSingleDot(canvas, cx, cy, radius * 1.08f, todayColor, config.shape, todayGlow)
+                        if (config.calendarHighlightToday) {
+                            ringPaint.color = Color.argb(
+                                185,
+                                Color.red(config.accentColor),
+                                Color.green(config.accentColor),
+                                Color.blue(config.accentColor),
+                            )
+                            ringPaint.strokeWidth = max(1.1f, radius * 0.24f)
+                            canvas.drawCircle(cx, cy, radius * 1.48f, ringPaint)
+                        }
+                    }
+                    else -> {
+                        drawSingleDot(canvas, cx, cy, radius * 0.88f, remainingColor, config.shape, 0f)
+                    }
+                }
+            }
+        } else {
+            // 3 x 4 twelve-month dot matrix layout
+            val monthCols = 3
+            val monthRows = 4
+            val gapX = availW * 0.065f
+            val gapY = availH * 0.055f
+            val blockW = (availW - gapX * (monthCols - 1)) / monthCols.toFloat()
+            val blockH = (availH - gapY * (monthRows - 1)) / monthRows.toFloat()
+            val dayCols = 7
+            val dayRows = 5
+            val labelSpace = if (showText) blockH * 0.24f else blockH * 0.14f
+            val cellSize = min(blockW / dayCols.toFloat(), (blockH - labelSpace) / dayRows.toFloat())
+            val radius = (cellSize * 0.40f * (0.45f + config.dotSizeRatio * 0.55f)).coerceAtLeast(1.1f)
+
+            val totalW = monthCols * blockW + (monthCols - 1) * gapX
+            val totalH = monthRows * blockH + (monthRows - 1) * gapY
+            val originX = (width - totalW) * 0.5f
+            val originY = topPad + (availH - totalH) * 0.5f
+
+            if (showText) {
+                labelPaint.color = TelemetryCalculator.blendColor(config.backgroundColor, foregroundColor, 0.78f)
+                labelPaint.textSize = (cellSize * 1.32f).coerceIn(10f * density, 15f * density)
+                labelPaint.letterSpacing = 0.16f
+                val summary = YearCalendarCalculator.formatSummary(progress)
+                val labelY = (originY - cellSize * 1.7f).coerceAtLeast(labelPaint.textSize + 8f)
+                canvas.drawText(summary, width * 0.5f, labelY, labelPaint)
+
+                monthLabelPaint.color = TelemetryCalculator.blendColor(config.backgroundColor, foregroundColor, 0.58f)
+                monthLabelPaint.textSize = (cellSize * 0.96f).coerceIn(7f * density, 11f * density)
+                monthLabelPaint.letterSpacing = 0.12f
+            }
+
+            var cumulativeDay = 0
+            for (m in 0 until 12) {
+                val mRow = m / monthCols
+                val mCol = m % monthCols
+                val bx = originX + mCol * (blockW + gapX)
+                val by = originY + mRow * (blockH + gapY)
+                val daysInMonth = progress.daysPerMonth[m]
+
+                if (showText) {
+                    canvas.drawText(
+                        YearCalendarCalculator.monthLabels[m],
+                        bx + cellSize * 0.12f,
+                        by + labelSpace * 0.62f,
+                        monthLabelPaint,
+                    )
+                }
+
+                for (d in 0 until daysInMonth) {
+                    cumulativeDay += 1
+                    val dRow = d / dayCols
+                    val dCol = d % dayCols
+                    val cx = bx + dCol * cellSize + cellSize * 0.5f
+                    val cy = by + labelSpace + dRow * cellSize + cellSize * 0.5f
+                    when {
+                        cumulativeDay < progress.dayOfYear -> {
+                            drawSingleDot(canvas, cx, cy, radius, passedColor, config.shape, 0f)
+                        }
+                        cumulativeDay == progress.dayOfYear -> {
+                            val todayGlow = if (isDarkBg && config.calendarHighlightToday) 0.42f else 0f
+                            drawSingleDot(canvas, cx, cy, radius * 1.1f, todayColor, config.shape, todayGlow)
+                            if (config.calendarHighlightToday) {
+                                ringPaint.color = Color.argb(
+                                    185,
+                                    Color.red(config.accentColor),
+                                    Color.green(config.accentColor),
+                                    Color.blue(config.accentColor),
+                                )
+                                ringPaint.strokeWidth = max(1.0f, radius * 0.24f)
+                                canvas.drawCircle(cx, cy, radius * 1.48f, ringPaint)
+                            }
+                        }
+                        else -> {
+                            drawSingleDot(canvas, cx, cy, radius * 0.85f, remainingColor, config.shape, 0f)
+                        }
                     }
                 }
             }

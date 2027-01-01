@@ -71,6 +71,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.model.AtmosphereSource
 import com.example.model.AtmosphereTint
+import com.example.model.CalendarLayout
 import com.example.model.DotPalette
 import com.example.model.DotShape
 import com.example.model.DotStyle
@@ -78,10 +79,12 @@ import com.example.model.GridLayout
 import com.example.model.HalftonePattern
 import com.example.model.PresetCatalog
 import com.example.model.TelemetryCalculator
+import com.example.model.YearCalendarCalculator
 import com.example.ui.components.AmoledTelemetryCard
 import com.example.ui.components.ColorSlotChip
 import com.example.ui.components.DotCanvasPreview
 import com.example.ui.components.DotMatrixBrandMark
+import com.example.ui.components.MemoryTrailSection
 import com.example.ui.components.PaletteSwatchPill
 import com.example.ui.components.PrecisionSliderRow
 import com.example.ui.components.SectionHeader
@@ -120,6 +123,7 @@ fun StudioScreen(
                     state = state,
                     onToggleOverlay = viewModel::toggleHomeOverlay,
                     onExpand = { viewModel.setFullscreenPreview(true) },
+                    onMemoryTap = viewModel::recordMemoryTouch,
                     modifier = Modifier
                         .weight(1.05f)
                         .fillMaxHeight(),
@@ -187,6 +191,7 @@ fun StudioScreen(
                         state = state,
                         onToggleOverlay = viewModel::toggleHomeOverlay,
                         onExpand = { viewModel.setFullscreenPreview(true) },
+                        onMemoryTap = viewModel::recordMemoryTouch,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(320.dp),
@@ -262,6 +267,7 @@ private fun PreviewViewportCard(
     state: StudioUiState,
     onToggleOverlay: () -> Unit,
     onExpand: () -> Unit,
+    onMemoryTap: (Float, Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isDarkBg = TelemetryCalculator.isDarkColor(state.config.backgroundColor)
@@ -283,6 +289,7 @@ private fun PreviewViewportCard(
             interactive = true,
             animateLive = true,
             showHomeOverlay = state.showHomeOverlay,
+            onMemoryTap = onMemoryTap,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -323,6 +330,20 @@ private fun PreviewViewportCard(
                     color = badgeFg,
                     maxLines = 1,
                 )
+                if (state.config.memoryTrailConfig.enabled) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                    Text(
+                        text = "TRAIL ${state.config.memoryPoints.size}",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                    )
+                }
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -359,8 +380,8 @@ private fun PreviewViewportCard(
             }
         }
 
-        // Bottom contextual hint pill for Live mode
-        if (state.config.style == DotStyle.LIVE_INTERACTIVE && !state.showHomeOverlay) {
+        // Bottom contextual hint pill for Live mode or active Memory Trail
+        if ((state.config.style == DotStyle.LIVE_INTERACTIVE || state.config.memoryTrailConfig.enabled) && !state.showHomeOverlay) {
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -379,7 +400,14 @@ private fun PreviewViewportCard(
                     modifier = Modifier.size(14.dp),
                 )
                 Text(
-                    text = "Tap to ripple · Tilt device",
+                    text = when {
+                        state.config.memoryTrailConfig.enabled && state.config.style == DotStyle.LIVE_INTERACTIVE ->
+                            "Tap for Memory Trail & ripple · Tilt device"
+                        state.config.memoryTrailConfig.enabled ->
+                            "Tap anywhere to compose Memory Trail"
+                        else ->
+                            "Tap to ripple · Tilt device"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = badgeFg,
                 )
@@ -401,7 +429,7 @@ private fun InspectorContent(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionHeader(
             title = "Visual Style",
-            trailing = "${cfg.style.code} / 04",
+            trailing = "${cfg.style.code} / 05",
         )
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -736,6 +764,68 @@ private fun InspectorContent(
             }
         }
 
+        DotStyle.YEAR_CALENDAR -> {
+            val yearInfo = YearCalendarCalculator.compute()
+            ControlPanelCard {
+                SectionHeader(
+                    title = stringResource(R.string.section_year_calendar),
+                    trailing = String.format(
+                        Locale.US,
+                        "DAY %d / %d",
+                        yearInfo.dayOfYear,
+                        yearInfo.totalDays,
+                    ),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${yearInfo.year} · ${yearInfo.daysRemaining} days left",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = String.format(Locale.US, "%.1f%%", yearInfo.progressPercent),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                SegmentedChoiceRow(
+                    options = CalendarLayout.entries.map { it.label },
+                    selectedIndex = CalendarLayout.entries.indexOf(cfg.calendarLayout),
+                    onSelect = { viewModel.updateCalendarLayout(CalendarLayout.entries[it]) },
+                    tagPrefix = "calendar_layout",
+                )
+                ToggleControlRow(
+                    title = stringResource(R.string.calendar_highlight_today),
+                    subtitle = "Highlight current day dot with accent ring",
+                    checked = cfg.calendarHighlightToday,
+                    onCheckedChange = viewModel::updateCalendarHighlightToday,
+                    testTag = "toggle_calendar_today",
+                )
+                ToggleControlRow(
+                    title = stringResource(R.string.calendar_show_label),
+                    subtitle = "Show minimal year & day progress counter",
+                    checked = cfg.calendarShowLabel,
+                    onCheckedChange = viewModel::updateCalendarShowLabel,
+                    testTag = "toggle_calendar_label",
+                )
+                ToggleControlRow(
+                    title = stringResource(R.string.calendar_accent_fill),
+                    subtitle = "Fill elapsed days in accent color",
+                    checked = cfg.calendarAccentFill,
+                    onCheckedChange = viewModel::updateCalendarAccentFill,
+                    testTag = "toggle_calendar_accent",
+                )
+            }
+        }
+
         DotStyle.STATIC_MATRIX -> Unit
     }
 
@@ -761,7 +851,7 @@ private fun InspectorContent(
             onValueChange = viewModel::updateDotSize,
             testTag = "slider_dot_size",
         )
-        if (cfg.style != DotStyle.ATMOSPHERE_PHOTO) {
+        if (cfg.style != DotStyle.ATMOSPHERE_PHOTO && cfg.style != DotStyle.YEAR_CALENDAR) {
             PrecisionSliderRow(
                 label = "Accent Signals",
                 valueText = String.format(Locale.US, "%.1f%%", cfg.accentDensity * 100f),
@@ -785,7 +875,24 @@ private fun InspectorContent(
         )
     }
 
-    // 6. Real AMOLED Efficiency & Material You extraction telemetry
+    // 6. Optional Memory Trail generative touch-to-art controls
+    MemoryTrailSection(
+        trailConfig = cfg.memoryTrailConfig,
+        points = cfg.memoryPoints,
+        onToggleEnabled = viewModel::updateMemoryTrailEnabled,
+        onClusterStyleChange = viewModel::updateMemoryClusterStyle,
+        onIntensityChange = viewModel::updateMemoryIntensity,
+        onClusterSizeChange = viewModel::updateMemoryClusterSize,
+        onOpacityChange = viewModel::updateMemoryOpacity,
+        onMaxPatternsChange = viewModel::updateMemoryMaxPatterns,
+        onToggleGlow = viewModel::updateMemoryGlow,
+        onToggleUseAccent = viewModel::updateMemoryUseAccent,
+        onRemovePoint = viewModel::removeMemoryPoint,
+        onClearTrail = viewModel::clearMemoryTrail,
+        onSaveTrail = viewModel::saveMemoryTrailToVault,
+    )
+
+    // 7. Real AMOLED Efficiency & Material You extraction telemetry
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionHeader(title = stringResource(R.string.section_telemetry))
         AmoledTelemetryCard(telemetry = state.telemetry)

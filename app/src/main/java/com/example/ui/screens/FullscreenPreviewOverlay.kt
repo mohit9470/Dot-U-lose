@@ -45,6 +45,7 @@ import com.example.ui.state.StudioUiState
 fun FullscreenPreviewOverlay(
     state: StudioUiState,
     onToggleOverlay: () -> Unit,
+    onMemoryTap: (Float, Float) -> Unit,
     onApply: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -59,6 +60,7 @@ fun FullscreenPreviewOverlay(
             interactive = true,
             animateLive = true,
             showHomeOverlay = state.showHomeOverlay,
+            onMemoryTap = onMemoryTap,
             modifier = Modifier.fillMaxSize(),
         )
 

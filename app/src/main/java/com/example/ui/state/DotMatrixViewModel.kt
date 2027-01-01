@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.DotDatabase
 import com.example.data.DotPresetEntity
 import com.example.data.DotRepository
+import com.example.data.MemoryTrailStore
+import com.example.data.SavePresetOutcome
 import com.example.engine.AtmosphereProcessor
 import com.example.engine.AtmosphereSourceBitmap
 import com.example.engine.BatteryReading
@@ -18,6 +20,7 @@ import com.example.engine.WallpaperTarget
 import com.example.model.AmoledTelemetry
 import com.example.model.AtmosphereSource
 import com.example.model.AtmosphereTint
+import com.example.model.CalendarLayout
 import com.example.model.DotConfig
 import com.example.model.DotPalette
 import com.example.model.DotPreset
@@ -25,6 +28,8 @@ import com.example.model.DotShape
 import com.example.model.DotStyle
 import com.example.model.GridLayout
 import com.example.model.HalftonePattern
+import com.example.model.MemoryClusterStyle
+import com.example.model.MemoryTrailGenerator
 import com.example.model.PresetCatalog
 import com.example.model.TelemetryCalculator
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -76,7 +81,15 @@ class DotMatrixViewModel(application: Application) : AndroidViewModel(applicatio
         dao = DotDatabase.getInstance(context).presetDao(),
     )
 
-    private val initialConfig = repository.loadActiveConfig()
+    private val initialConfig = run {
+        val active = repository.loadActiveConfig()
+        val storedTrail = MemoryTrailStore.loadConfig(context)
+        val storedPoints = MemoryTrailStore.loadPoints(context)
+        active.copy(
+            memoryTrailConfig = storedTrail,
+            memoryPoints = storedPoints,
+        )
+    }
     private val _uiState = MutableStateFlow(
         StudioUiState(
             config = initialConfig,
@@ -168,6 +181,22 @@ class DotMatrixViewModel(application: Application) : AndroidViewModel(applicatio
     fun updateChargingPulse(enabled: Boolean) = mutateConfig { it.copy(chargingPulse = enabled) }
     fun updateAmbientPulse(enabled: Boolean) = mutateConfig { it.copy(ambientPulse = enabled) }
 
+    fun updateCalendarLayout(layout: CalendarLayout) = mutateConfig {
+        it.copy(calendarLayout = layout)
+    }
+
+    fun updateCalendarHighlightToday(enabled: Boolean) = mutateConfig {
+        it.copy(calendarHighlightToday = enabled)
+    }
+
+    fun updateCalendarShowLabel(enabled: Boolean) = mutateConfig {
+        it.copy(calendarShowLabel = enabled)
+    }
+
+    fun updateCalendarAccentFill(enabled: Boolean) = mutateConfig {
+        it.copy(calendarAccentFill = enabled)
+    }
+
     fun updateAtmosphereSource(source: AtmosphereSource) = mutateConfig {
         it.copy(
             style = DotStyle.ATMOSPHERE_PHOTO,
@@ -220,13 +249,119 @@ class DotMatrixViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun loadPreset(preset: DotPreset, openStudio: Boolean = true) {
-        mutateConfig(label = preset.name) { preset.config }
+        mutateConfig(label = preset.name) { current ->
+            preset.config.copy(
+                memoryTrailConfig = current.memoryTrailConfig,
+                memoryPoints = current.memoryPoints,
+            )
+        }
         if (openStudio) _destination.value = AppDestination.STUDIO
     }
 
     fun loadSavedPreset(entity: DotPresetEntity, openStudio: Boolean = true) {
-        mutateConfig(label = entity.name) { entity.toConfig() }
+        val loaded = entity.toConfig()
+        MemoryTrailStore.saveConfig(context, loaded.memoryTrailConfig)
+        MemoryTrailStore.savePoints(context, loaded.memoryPoints, loaded.memoryTrailConfig.maxPatterns)
+        mutateConfig(label = entity.name) { loaded }
         if (openStudio) _destination.value = AppDestination.STUDIO
+    }
+
+    fun updateMemoryTrailEnabled(enabled: Boolean) {
+        val updated = _uiState.value.config.memoryTrailConfig.copy(enabled = enabled)
+        MemoryTrailStore.saveConfig(context, updated)
+        mutateConfig { it.copy(memoryTrailConfig = updated) }
+    }
+
+    fun updateMemoryClusterStyle(style: MemoryClusterStyle) {
+        val updated = _uiState.value.config.memoryTrailConfig.copy(clusterStyle = style)
+        MemoryTrailStore.saveConfig(context, updated)
+        mutateConfig { it.copy(memoryTrailConfig = updated) }
+    }
+
+    fun updateMemoryIntensity(intensity: Float) {
+        val updated = _uiState.value.config.memoryTrailConfig.copy(intensity = intensity.coerceIn(0.15f, 1f))
+        MemoryTrailStore.saveConfig(context, updated)
+        mutateConfig { it.copy(memoryTrailConfig = updated) }
+    }
+
+    fun updateMemoryClusterSize(size: Float) {
+        val updated = _uiState.value.config.memoryTrailConfig.copy(clusterSize = size.coerceIn(0.2f, 1f))
+        MemoryTrailStore.saveConfig(context, updated)
+        mutateConfig { it.copy(memoryTrailConfig = updated) }
+    }
+
+    fun updateMemoryOpacity(opacity: Float) {
+        val updated = _uiState.value.config.memoryTrailConfig.copy(opacity = opacity.coerceIn(0.15f, 1f))
+        MemoryTrailStore.saveConfig(context, updated)
+        mutateConfig { it.copy(memoryTrailConfig = updated) }
+    }
+
+    fun updateMemoryMaxPatterns(maxPatterns: Int) {
+        val cappedMax = maxPatterns.coerceIn(4, 64)
+        val updatedCfg = _uiState.value.config.memoryTrailConfig.copy(maxPatterns = cappedMax)
+        val trimmedPoints = _uiState.value.config.memoryPoints.takeLast(cappedMax)
+        MemoryTrailStore.saveConfig(context, updatedCfg)
+        MemoryTrailStore.savePoints(context, trimmedPoints)
+        mutateConfig { it.copy(memoryTrailConfig = updatedCfg, memoryPoints = trimmedPoints) }
+    }
+
+    fun updateMemoryGlow(enabled: Boolean) {
+        val updated = _uiState.value.config.memoryTrailConfig.copy(glowEnabled = enabled)
+        MemoryTrailStore.saveConfig(context, updated)
+        mutateConfig { it.copy(memoryTrailConfig = updated) }
+    }
+
+    fun updateMemoryUseAccent(useAccent: Boolean) {
+        val updated = _uiState.value.config.memoryTrailConfig.copy(useAccentColor = useAccent)
+        MemoryTrailStore.saveConfig(context, updated)
+        mutateConfig { it.copy(memoryTrailConfig = updated) }
+    }
+
+    fun recordMemoryTouch(xFraction: Float, yFraction: Float) {
+        val current = _uiState.value.config
+        if (!current.memoryTrailConfig.enabled) return
+        val point = MemoryTrailGenerator.createPoint(
+            xFraction = xFraction,
+            yFraction = yFraction,
+            config = current,
+        )
+        val updatedPoints = MemoryTrailStore.appendPoint(
+            context = context,
+            point = point,
+            maxPatterns = current.memoryTrailConfig.maxPatterns,
+        )
+        mutateConfig { it.copy(memoryPoints = updatedPoints) }
+    }
+
+    fun removeMemoryPoint(pointId: Long) {
+        val updatedPoints = MemoryTrailStore.removePoint(context, pointId)
+        mutateConfig { it.copy(memoryPoints = updatedPoints) }
+    }
+
+    fun clearMemoryTrail() {
+        MemoryTrailStore.clearPoints(context)
+        mutateConfig { it.copy(memoryPoints = emptyList()) }
+        _messages.tryEmit("Memory Trail cleared")
+    }
+
+    fun saveMemoryTrailToVault() {
+        val state = _uiState.value
+        val trailName = "${state.activePresetName} Trail"
+        viewModelScope.launch {
+            when (repository.savePreset(trailName, state.config)) {
+                is SavePresetOutcome.Saved -> _messages.tryEmit("Trail saved to vault")
+                is SavePresetOutcome.AlreadyExists -> _messages.tryEmit("Already saved in vault")
+            }
+        }
+    }
+
+    fun syncMemoryTrailFromStore() {
+        val storedConfig = MemoryTrailStore.loadConfig(context)
+        val storedPoints = MemoryTrailStore.loadPoints(context)
+        val current = _uiState.value.config
+        if (storedConfig != current.memoryTrailConfig || storedPoints != current.memoryPoints) {
+            mutateConfig { it.copy(memoryTrailConfig = storedConfig, memoryPoints = storedPoints) }
+        }
     }
 
     fun randomize() {
@@ -241,6 +376,7 @@ class DotMatrixViewModel(application: Application) : AndroidViewModel(applicatio
             DotStyle.HALFTONE_WAVE -> 0.50f + Random.nextFloat() * 0.36f
             DotStyle.LIVE_INTERACTIVE -> 0.25f + Random.nextFloat() * 0.34f
             DotStyle.ATMOSPHERE_PHOTO -> 0.62f + Random.nextFloat() * 0.28f
+            DotStyle.YEAR_CALENDAR -> 0.52f + Random.nextFloat() * 0.32f
         }
         val seed = Random.nextInt(10_000)
         mutateConfig(label = "${palette.name} Mix") { cfg ->
@@ -255,6 +391,8 @@ class DotMatrixViewModel(application: Application) : AndroidViewModel(applicatio
                 accentDensity = Random.nextFloat() * 0.055f,
                 atmosphereTint = AtmosphereTint.entries[Random.nextInt(AtmosphereTint.entries.size)],
                 atmosphereGlow = 0.1f + Random.nextFloat() * 0.75f,
+                calendarLayout = CalendarLayout.entries[Random.nextInt(CalendarLayout.entries.size)],
+                calendarAccentFill = Random.nextBoolean(),
                 backgroundColor = palette.backgroundColor,
                 dotColor = palette.dotColor,
                 accentColor = palette.accentColor,
@@ -299,21 +437,26 @@ class DotMatrixViewModel(application: Application) : AndroidViewModel(applicatio
     fun saveCurrentPreset(name: String) {
         val current = _uiState.value.config
         viewModelScope.launch {
-            repository.savePreset(name, current)
+            val outcome = repository.savePreset(name, current)
             _uiState.update {
                 it.copy(
                     showSaveDialog = false,
                     activePresetName = name.trim().ifEmpty { it.activePresetName },
                 )
             }
-            _messages.tryEmit("Saved to vault")
+            when (outcome) {
+                is SavePresetOutcome.Saved -> _messages.tryEmit("Saved to vault")
+                is SavePresetOutcome.AlreadyExists -> _messages.tryEmit("Already saved in vault")
+            }
         }
     }
 
     fun savePresetFromGallery(preset: DotPreset) {
         viewModelScope.launch {
-            repository.savePreset(preset.name, preset.config)
-            _messages.tryEmit("Saved \"${preset.name}\"")
+            when (repository.savePreset(preset.name, preset.config)) {
+                is SavePresetOutcome.Saved -> _messages.tryEmit("Saved \"${preset.name}\"")
+                is SavePresetOutcome.AlreadyExists -> _messages.tryEmit("\"${preset.name}\" is already in vault")
+            }
         }
     }
 

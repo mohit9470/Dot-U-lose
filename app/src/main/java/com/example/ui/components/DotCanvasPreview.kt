@@ -75,6 +75,7 @@ fun DotCanvasPreview(
     animateLive: Boolean = true,
     spacingScale: Float = 1f,
     showHomeOverlay: Boolean = false,
+    onMemoryTap: ((Float, Float) -> Unit)? = null,
 ) {
     val renderer = remember { DotRenderer() }
     val density = LocalDensity.current.density
@@ -95,18 +96,28 @@ fun DotCanvasPreview(
         }
     }
 
-    val gestureModifier = if (interactive && config.style == DotStyle.LIVE_INTERACTIVE && config.touchRipple) {
-        Modifier.pointerInput(config.style, config.touchRipple) {
+    val captureRipples = interactive && config.style == DotStyle.LIVE_INTERACTIVE && config.touchRipple
+    val captureMemory = interactive && config.memoryTrailConfig.enabled && onMemoryTap != null
+
+    val gestureModifier = if (captureRipples || captureMemory) {
+        Modifier.pointerInput(captureRipples, captureMemory) {
             detectTapGestures { offset ->
                 if (size.width > 0 && size.height > 0) {
-                    ripples.add(
-                        TouchRipple(
-                            xFraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f),
-                            yFraction = (offset.y / size.height.toFloat()).coerceIn(0f, 1f),
-                            startTimeSec = timeSec,
-                        ),
-                    )
-                    if (ripples.size > 6) ripples.removeAt(0)
+                    val xFrac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                    val yFrac = (offset.y / size.height.toFloat()).coerceIn(0f, 1f)
+                    if (captureRipples) {
+                        ripples.add(
+                            TouchRipple(
+                                xFraction = xFrac,
+                                yFraction = yFrac,
+                                startTimeSec = timeSec,
+                            ),
+                        )
+                        if (ripples.size > 6) ripples.removeAt(0)
+                    }
+                    if (captureMemory) {
+                        onMemoryTap(xFrac, yFrac)
+                    }
                 }
             }
         }

@@ -51,4 +51,22 @@
     <string name="cd_apply_wallpaper">Apply wallpaper</string>
     <string name="cd_delete_preset">Delete saved preset</string>
     <string name="cd_save_preset">Save preset to vault</string>
+
+    <string name="section_memory_trail">Memory Trail</string>
+    <string name="memory_trail_enable">Enable Memory Trail</string>
+    <string name="memory_trail_enable_sub">Turn touches into persistent dot clusters</string>
+    <string name="memory_trail_intensity">Trail Intensity</string>
+    <string name="memory_trail_cluster_size">Cluster Size</string>
+    <string name="memory_trail_opacity">Pattern Opacity</string>
+    <string name="memory_trail_max_patterns">Max Retained</string>
+    <string name="memory_trail_glow">Subtle Glow</string>
+    <string name="memory_trail_glow_sub">AMOLED-safe halo on dark canvases</string>
+    <string name="memory_trail_accent_color">Accent Tint</string>
+    <string name="action_clear_memory">Clear Memory</string>
+    <string name="action_save_trail">Save Trail</string>
+
+    <string name="section_year_calendar">Year Progress</string>
+    <string name="calendar_highlight_today">Highlight Today</string>
+    <string name="calendar_show_label">Show Year Label</string>
+    <string name="calendar_accent_fill">Accent Fill</string>
 </resources>

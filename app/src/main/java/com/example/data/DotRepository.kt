@@ -24,6 +24,11 @@ object ActiveWallpaperStore {
     }
 }
 
+sealed interface SavePresetOutcome {
+    data class Saved(val id: Long) : SavePresetOutcome
+    data class AlreadyExists(val existing: DotPresetEntity) : SavePresetOutcome
+}
+
 class DotRepository(
     private val context: Context,
     private val dao: DotPresetDao,
@@ -36,13 +41,21 @@ class DotRepository(
         ActiveWallpaperStore.save(context, config)
     }
 
-    suspend fun savePreset(name: String, config: DotConfig): Long = dao.insert(
-        DotPresetEntity(
-            name = name.trim().ifEmpty { "${config.style.label} Matrix" },
-            styleName = config.style.name,
-            configJson = config.toJson(),
-        ),
-    )
+    suspend fun savePreset(name: String, config: DotConfig): SavePresetOutcome {
+        val json = config.toJson()
+        val existing = dao.findByConfigJson(json)
+        if (existing != null) {
+            return SavePresetOutcome.AlreadyExists(existing)
+        }
+        val id = dao.insert(
+            DotPresetEntity(
+                name = name.trim().ifEmpty { "${config.style.label} Matrix" },
+                styleName = config.style.name,
+                configJson = json,
+            ),
+        )
+        return SavePresetOutcome.Saved(id)
+    }
 
     suspend fun toggleFavorite(id: Long, current: Boolean) {
         dao.setFavorite(id, !current)

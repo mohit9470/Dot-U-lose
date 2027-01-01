@@ -21,6 +21,9 @@ interface DotPresetDao {
     @Query("UPDATE saved_presets SET isFavorite = :favorite WHERE id = :id")
     suspend fun setFavorite(id: Long, favorite: Boolean)
 
+    @Query("SELECT * FROM saved_presets WHERE configJson = :configJson LIMIT 1")
+    suspend fun findByConfigJson(configJson: String): DotPresetEntity?
+
     @Query("DELETE FROM saved_presets WHERE id = :id")
     suspend fun deleteById(id: Long)
 }

@@ -42,6 +42,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.engine.BatteryMonitor
 import com.example.engine.TiltMonitor
@@ -81,6 +84,17 @@ fun DotMatrixApp(
             null
         }
         onDispose { monitor?.stop() }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.syncMemoryTrailFromStore()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     DisposableEffect(context) {
@@ -221,6 +235,7 @@ fun DotMatrixApp(
             FullscreenPreviewOverlay(
                 state = state,
                 onToggleOverlay = viewModel::toggleHomeOverlay,
+                onMemoryTap = viewModel::recordMemoryTouch,
                 onApply = {
                     viewModel.setFullscreenPreview(false)
                     viewModel.setApplySheetVisible(true)
