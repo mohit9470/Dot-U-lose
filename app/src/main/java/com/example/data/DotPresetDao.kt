@@ -24,6 +24,9 @@ interface DotPresetDao {
     @Query("SELECT * FROM saved_presets WHERE configJson = :configJson LIMIT 1")
     suspend fun findByConfigJson(configJson: String): DotPresetEntity?
 
+    @Query("SELECT configJson FROM saved_presets")
+    suspend fun getAllConfigJsons(): List<String>
+
     @Query("DELETE FROM saved_presets WHERE id = :id")
     suspend fun deleteById(id: Long)
 }

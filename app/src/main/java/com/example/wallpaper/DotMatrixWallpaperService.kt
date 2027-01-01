@@ -48,6 +48,7 @@ class DotMatrixWallpaperService : WallpaperService() {
         private var visible = false
         private val startClock = SystemClock.uptimeMillis()
         private var lastDrawnDayOfYear = -1
+        private var lastMemoryTapUptimeMs = 0L
 
         private var tilt = TiltReading()
         private var battery = BatteryReading()
@@ -118,7 +119,7 @@ class DotMatrixWallpaperService : WallpaperService() {
         override fun onTouchEvent(event: MotionEvent) {
             val isTapDown = event.action == MotionEvent.ACTION_DOWN ||
                 event.action == MotionEvent.ACTION_POINTER_DOWN
-            if (isTapDown && surfaceWidth > 0 && surfaceHeight > 0) {
+            if (isTapDown && surfaceWidth > 0 && surfaceHeight > 0 && event.x.isFinite() && event.y.isFinite()) {
                 val xFrac = (event.x / surfaceWidth.toFloat()).coerceIn(0f, 1f)
                 val yFrac = (event.y / surfaceHeight.toFloat()).coerceIn(0f, 1f)
                 var shouldRedraw = false
@@ -137,17 +138,21 @@ class DotMatrixWallpaperService : WallpaperService() {
                 }
 
                 if (config.memoryTrailConfig.enabled) {
-                    val point = MemoryTrailGenerator.createPoint(
-                        xFraction = xFrac,
-                        yFraction = yFrac,
-                        config = config,
-                    )
-                    memoryPoints = MemoryTrailStore.appendPoint(
-                        context = this@DotMatrixWallpaperService,
-                        point = point,
-                        maxPatterns = config.memoryTrailConfig.maxPatterns,
-                    )
-                    shouldRedraw = true
+                    val nowUptime = SystemClock.uptimeMillis()
+                    if (nowUptime - lastMemoryTapUptimeMs >= MIN_MEMORY_TAP_INTERVAL_MS) {
+                        lastMemoryTapUptimeMs = nowUptime
+                        val point = MemoryTrailGenerator.createPoint(
+                            xFraction = xFrac,
+                            yFraction = yFrac,
+                            config = config,
+                        )
+                        memoryPoints = MemoryTrailStore.appendPoint(
+                            context = this@DotMatrixWallpaperService,
+                            point = point,
+                            maxPatterns = config.memoryTrailConfig.maxPatterns,
+                        )
+                        shouldRedraw = true
+                    }
                 }
 
                 if (shouldRedraw && visible) {
@@ -248,5 +253,9 @@ class DotMatrixWallpaperService : WallpaperService() {
         }
 
         private fun elapsedSec(): Float = (SystemClock.uptimeMillis() - startClock) / 1000f
+    }
+
+    companion object {
+        private const val MIN_MEMORY_TAP_INTERVAL_MS = 80L
     }
 }

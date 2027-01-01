@@ -1,11 +1,14 @@
 package com.example.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,11 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Contrast
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -27,9 +26,13 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -37,35 +40,84 @@ import androidx.compose.ui.unit.dp
 import com.example.model.AmoledTelemetry
 import com.example.model.DotPalette
 import com.example.model.TelemetryCalculator
-import com.example.ui.theme.TerminalEmerald
+import com.example.ui.theme.DotMotion
+import com.example.ui.theme.DotRadius
+import com.example.ui.theme.DotSize
+import com.example.ui.theme.DotSpacing
+import com.example.ui.theme.DotTextRoles
+import com.example.ui.theme.LocalDotChrome
 import java.util.Locale
 
+/**
+ * Delicate 1dp hairline divider aligned with the Swiss editorial grid.
+ */
+@Composable
+fun HairlineDivider(modifier: Modifier = Modifier) {
+    val chrome = LocalDotChrome.current
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(DotSize.Hairline)
+            .background(chrome.divider),
+    )
+}
+
+/**
+ * Flat editorial section with generous vertical rhythm — replaces repetitive nested card boxes.
+ */
+@Composable
+fun EditorialSection(
+    modifier: Modifier = Modifier,
+    showTopDivider: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(DotSpacing.Space3),
+    ) {
+        if (showTopDivider) {
+            HairlineDivider(modifier = Modifier.padding(bottom = DotSpacing.Space2))
+        }
+        content()
+    }
+}
+
+/**
+ * Sentence-case editorial section title paired with an optional IBM Plex Mono technical readout.
+ */
 @Composable
 fun SectionHeader(
     title: String,
-    trailing: String? = null,
     modifier: Modifier = Modifier,
+    trailing: String? = null,
+    trailingHighlight: Boolean = false,
 ) {
+    val chrome = LocalDotChrome.current
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = title.uppercase(),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = title,
+            style = DotTextRoles.Title,
+            color = chrome.onSurface,
         )
         if (trailing != null) {
             Text(
                 text = trailing,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
+                style = DotTextRoles.TechnicalData,
+                color = if (trailingHighlight) chrome.accent else chrome.onSurfaceSecondary,
+                maxLines = 1,
             )
         }
     }
 }
 
+/**
+ * Precision studio slider: Manrope label + IBM Plex Mono tabular readout + slim 4dp track / 20dp thumb.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PrecisionSliderRow(
     label: String,
@@ -76,6 +128,7 @@ fun PrecisionSliderRow(
     testTag: String,
     modifier: Modifier = Modifier,
 ) {
+    val chrome = LocalDotChrome.current
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -84,23 +137,57 @@ fun PrecisionSliderRow(
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                style = DotTextRoles.BodyMedium,
+                color = chrome.onSurface,
             )
             Text(
                 text = valueText,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = DotTextRoles.TechnicalData,
+                color = chrome.onSurfaceSecondary,
+                maxLines = 1,
             )
         }
         Slider(
             value = value,
             onValueChange = onValueChange,
             valueRange = valueRange,
+            thumb = {
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(chrome.onSurface)
+                        .border(2.dp, chrome.background, CircleShape),
+                )
+            },
+            track = { sliderState ->
+                val activeFraction = ((sliderState.value - sliderState.valueRange.start) /
+                    (sliderState.valueRange.endInclusive - sliderState.valueRange.start).coerceAtLeast(0.0001f))
+                    .coerceIn(0f, 1f)
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp),
+                ) {
+                    val radius = CornerRadius(size.height / 2f, size.height / 2f)
+                    drawRoundRect(
+                        color = chrome.divider.copy(alpha = if (chrome.isDark) 0.14f else 0.16f),
+                        topLeft = Offset.Zero,
+                        size = size,
+                        cornerRadius = radius,
+                    )
+                    drawRoundRect(
+                        color = chrome.accent,
+                        topLeft = Offset.Zero,
+                        size = Size(size.width * activeFraction, size.height),
+                        cornerRadius = radius,
+                    )
+                }
+            },
             colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.secondary,
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                thumbColor = chrome.onSurface,
+                activeTrackColor = chrome.accent,
+                inactiveTrackColor = chrome.divider,
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -109,6 +196,9 @@ fun PrecisionSliderRow(
     }
 }
 
+/**
+ * Disciplined segmented selector (12dp outer / 9dp inner radius, no full-pill rounding).
+ */
 @Composable
 fun SegmentedChoiceRow(
     options: List<String>,
@@ -117,26 +207,34 @@ fun SegmentedChoiceRow(
     tagPrefix: String,
     modifier: Modifier = Modifier,
 ) {
+    val chrome = LocalDotChrome.current
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+            .clip(RoundedCornerShape(DotRadius.SM))
+            .background(chrome.surface)
+            .border(DotSize.Hairline, chrome.divider, RoundedCornerShape(DotRadius.SM))
+            .padding(DotSpacing.Space1),
+        horizontalArrangement = Arrangement.spacedBy(DotSpacing.Space1),
     ) {
         options.forEachIndexed { index, label ->
             val selected = index == selectedIndex
+            val bg by animateColorAsState(
+                targetValue = if (selected) chrome.onSurface else Color.Transparent,
+                animationSpec = DotMotion.stateSpec(),
+                label = "seg_bg_$index",
+            )
+            val fg by animateColorAsState(
+                targetValue = if (selected) chrome.background else chrome.onSurfaceSecondary,
+                animationSpec = DotMotion.stateSpec(),
+                label = "seg_fg_$index",
+            )
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .minimumInteractiveComponentSize()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        if (selected) MaterialTheme.colorScheme.secondary
-                        else Color.Transparent,
-                    )
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(bg)
                     .clickable { onSelect(index) }
                     .padding(vertical = 10.dp, horizontal = 4.dp)
                     .testTag("${tagPrefix}_$index"),
@@ -144,11 +242,10 @@ fun SegmentedChoiceRow(
             ) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    style = DotTextRoles.Label.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     ),
-                    color = if (selected) MaterialTheme.colorScheme.onSecondary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = fg,
                     maxLines = 1,
                 )
             }
@@ -156,6 +253,9 @@ fun SegmentedChoiceRow(
     }
 }
 
+/**
+ * Borderless flat editorial toggle row (never wrapped in nested cards).
+ */
 @Composable
 fun ToggleControlRow(
     title: String,
@@ -165,101 +265,106 @@ fun ToggleControlRow(
     testTag: String,
     modifier: Modifier = Modifier,
 ) {
+    val chrome = LocalDotChrome.current
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(DotRadius.SM))
             .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(vertical = DotSpacing.Space2)
             .testTag(testTag),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = DotSpacing.Space3),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                color = MaterialTheme.colorScheme.onSurface,
+                style = DotTextRoles.BodyMedium.copy(fontWeight = FontWeight.Medium),
+                color = chrome.onSurface,
             )
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = DotTextRoles.Supporting.copy(fontWeight = FontWeight.Normal),
+                color = chrome.onSurfaceSecondary,
             )
         }
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                checkedTrackColor = MaterialTheme.colorScheme.primary,
-                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                checkedThumbColor = chrome.onAccent,
+                checkedTrackColor = chrome.accent,
+                checkedBorderColor = Color.Transparent,
+                uncheckedThumbColor = chrome.onSurfaceSecondary,
+                uncheckedTrackColor = chrome.surfaceElevated,
+                uncheckedBorderColor = chrome.divider,
             ),
         )
     }
 }
 
+/**
+ * Architectural palette swatch tile (12dp radius) featuring a crisp 3-tone proportion strip.
+ */
 @Composable
-fun PaletteSwatchPill(
+fun PaletteSwatchTile(
     palette: DotPalette,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val borderColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-    Row(
+    val chrome = LocalDotChrome.current
+    val shape = RoundedCornerShape(DotRadius.SM)
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) chrome.accent else chrome.divider,
+        animationSpec = DotMotion.stateSpec(),
+        label = "swatch_border",
+    )
+
+    Column(
         modifier = modifier
+            .width(86.dp)
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(100.dp))
-            .background(
-                if (selected) MaterialTheme.colorScheme.surfaceContainerHigh
-                else MaterialTheme.colorScheme.surfaceContainer,
-            )
-            .border(if (selected) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(100.dp))
+            .clip(shape)
+            .background(if (selected) chrome.surfaceElevated else chrome.surface)
+            .border(if (selected) 1.5.dp else DotSize.Hairline, borderColor, shape)
             .clickable(onClick = onClick)
-            .padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
+            .padding(DotSpacing.Space2)
             .testTag("palette_${palette.id}"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(DotSpacing.Space2),
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .size(24.dp)
-                .clip(CircleShape)
-                .background(Color(palette.backgroundColor))
-                .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape),
-            contentAlignment = Alignment.Center,
+                .fillMaxWidth()
+                .height(22.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .border(0.5.dp, chrome.glassBorder.copy(alpha = 0.16f), RoundedCornerShape(6.dp)),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(5.dp)
-                        .clip(CircleShape)
-                        .background(Color(palette.dotColor)),
-                )
-                Box(
-                    modifier = Modifier
-                        .size(5.dp)
-                        .clip(CircleShape)
-                        .background(Color(palette.accentColor)),
-                )
-            }
+            Box(modifier = Modifier.weight(1.4f).height(22.dp).background(Color(palette.backgroundColor)))
+            Box(modifier = Modifier.weight(0.7f).height(22.dp).background(Color(palette.dotColor)))
+            Box(modifier = Modifier.weight(0.55f).height(22.dp).background(Color(palette.accentColor)))
         }
         Text(
             text = palette.name,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (selected) MaterialTheme.colorScheme.onSurface
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            style = DotTextRoles.Label.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            color = if (selected) chrome.onSurface else chrome.onSurfaceSecondary,
             maxLines = 1,
         )
     }
 }
 
+/**
+ * Compact tone-color selector showing swatch, Manrope role label, and IBM Plex Mono HEX code.
+ */
 @Composable
-fun ColorSlotChip(
+fun ColorSlotItem(
     label: String,
     colorInt: Int,
     selected: Boolean,
@@ -267,168 +372,189 @@ fun ColorSlotChip(
     testTag: String,
     modifier: Modifier = Modifier,
 ) {
-    val border = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+    val chrome = LocalDotChrome.current
+    val shape = RoundedCornerShape(DotRadius.SM)
+    val borderColor = if (selected) chrome.accent else chrome.divider
+
     Row(
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-                if (selected) MaterialTheme.colorScheme.surfaceContainerHigh
-                else MaterialTheme.colorScheme.surfaceContainer,
-            )
-            .border(if (selected) 1.5.dp else 1.dp, border, RoundedCornerShape(12.dp))
+            .clip(shape)
+            .background(if (selected) chrome.surfaceElevated else chrome.surface)
+            .border(if (selected) 1.5.dp else DotSize.Hairline, borderColor, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 10.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(DotSpacing.Space2),
     ) {
         Box(
             modifier = Modifier
-                .size(20.dp)
-                .clip(CircleShape)
+                .size(22.dp)
+                .clip(RoundedCornerShape(6.dp))
                 .background(Color(colorInt))
-                .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape),
+                .border(0.75.dp, chrome.glassBorder.copy(alpha = 0.24f), RoundedCornerShape(6.dp)),
         )
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = DotTextRoles.Label,
+                color = chrome.onSurfaceSecondary,
                 maxLines = 1,
             )
             Text(
                 text = TelemetryCalculator.colorHex(colorInt),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                style = DotTextRoles.TechnicalData,
+                color = chrome.onSurface,
                 maxLines = 1,
             )
         }
     }
 }
 
+/**
+ * Precision AMOLED & Legibility instrument readout — flat layout with IBM Plex Mono 22sp metrics.
+ * No nested metric cards.
+ */
 @Composable
-fun AmoledTelemetryCard(
+fun AmoledTelemetryPanel(
     telemetry: AmoledTelemetry,
     modifier: Modifier = Modifier,
 ) {
+    val chrome = LocalDotChrome.current
     val offFormatted = String.format(Locale.US, "%.1f%%", telemetry.amoledOffPercent)
     val contrastFormatted = String.format(Locale.US, "%.1f:1", telemetry.contrastRatio)
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(DotSpacing.Space4),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(DotSpacing.Space5),
+            verticalAlignment = Alignment.Top,
         ) {
-            MetricTile(
-                icon = Icons.Rounded.Bolt,
-                label = "AMOLED OFF",
-                value = offFormatted,
-                accent = if (telemetry.isTrueAmoled) TerminalEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+            Column(
                 modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "AMOLED pixels off",
+                    style = DotTextRoles.Supporting,
+                    color = chrome.onSurfaceSecondary,
+                )
+                Text(
+                    text = offFormatted,
+                    style = DotTextRoles.MainMetrics,
+                    color = if (telemetry.isTrueAmoled) chrome.positive else chrome.onSurface,
+                    maxLines = 1,
+                )
+                Text(
+                    text = if (telemetry.isTrueAmoled) "OLED efficient" else "Lit canvas",
+                    style = DotTextRoles.TechnicalData,
+                    color = chrome.onSurfaceSecondary,
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .width(DotSize.Hairline)
+                    .height(60.dp)
+                    .background(chrome.divider),
             )
-            MetricTile(
-                icon = Icons.Rounded.Contrast,
-                label = telemetry.legibilityLabel.uppercase(),
-                value = contrastFormatted,
-                accent = MaterialTheme.colorScheme.onSurface,
+
+            Column(
                 modifier = Modifier.weight(1f),
-            )
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "Contrast ratio",
+                    style = DotTextRoles.Supporting,
+                    color = chrome.onSurfaceSecondary,
+                )
+                Text(
+                    text = contrastFormatted,
+                    style = DotTextRoles.MainMetrics,
+                    color = chrome.onSurface,
+                    maxLines = 1,
+                )
+                Text(
+                    text = telemetry.legibilityLabel,
+                    style = DotTextRoles.TechnicalData,
+                    color = chrome.onSurfaceSecondary,
+                )
+            }
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                text = "MATERIAL YOU EXTRACTED TONES",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Material You extracted tones",
+                    style = DotTextRoles.Supporting,
+                    color = chrome.onSurfaceSecondary,
+                )
+                Text(
+                    text = "Surface · Container · Seed",
+                    style = DotTextRoles.TechnicalData,
+                    color = chrome.onSurfaceSecondary,
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(20.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(6.dp)),
+                    .height(14.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .border(0.5.dp, chrome.divider, RoundedCornerShape(4.dp)),
             ) {
-                Box(modifier = Modifier.weight(1.3f).height(20.dp).background(telemetry.materialSeedSurface))
-                Box(modifier = Modifier.weight(1f).height(20.dp).background(telemetry.materialSeedContainer))
-                Box(modifier = Modifier.weight(0.75f).height(20.dp).background(telemetry.materialSeedPrimary))
+                Box(modifier = Modifier.weight(1.4f).height(14.dp).background(telemetry.materialSeedSurface))
+                Box(modifier = Modifier.weight(1f).height(14.dp).background(telemetry.materialSeedContainer))
+                Box(modifier = Modifier.weight(0.75f).height(14.dp).background(telemetry.materialSeedPrimary))
             }
         }
     }
 }
 
-@Composable
-private fun MetricTile(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    value: String,
-    accent: Color,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(14.dp),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-        }
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleLarge,
-            color = accent,
-            maxLines = 1,
-        )
-    }
-}
-
+/**
+ * Restrained geometric DotMatrix brand mark — 3-node matrix glyph + Space Grotesk wordmark.
+ */
 @Composable
 fun DotMatrixBrandMark(modifier: Modifier = Modifier) {
+    val chrome = LocalDotChrome.current
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        repeat(3) { index ->
-            Box(
-                modifier = Modifier
-                    .size(if (index == 1) 7.dp else 5.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (index == 1) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurface,
-                    ),
-            )
-        }
-        Spacer(modifier = Modifier.width(6.dp))
+        Box(
+            modifier = Modifier
+                .size(5.dp)
+                .clip(CircleShape)
+                .background(chrome.onSurfaceSecondary.copy(alpha = 0.55f)),
+        )
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(chrome.accent),
+        )
+        Box(
+            modifier = Modifier
+                .size(5.dp)
+                .clip(CircleShape)
+                .background(chrome.onSurface),
+        )
+        Spacer(modifier = Modifier.width(4.dp))
         Text(
-            text = "DOTMATRIX",
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onSurface,
+            text = "DotMatrix",
+            style = DotTextRoles.Title,
+            color = chrome.onSurface,
         )
     }
 }

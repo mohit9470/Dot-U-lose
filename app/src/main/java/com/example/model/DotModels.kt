@@ -595,46 +595,80 @@ data class DotConfig(
     }.toString()
 
     companion object {
-        fun fromJson(json: String): DotConfig = runCatching {
-            val o = JSONObject(json)
-            DotConfig(
-                style = enumOrDefault(o.optString("style"), DotStyle.STATIC_MATRIX),
-                spacingDp = o.optDouble("spacingDp", 16.0).toFloat().coerceIn(8f, 38f),
-                dotSizeRatio = o.optDouble("dotSizeRatio", 0.30).toFloat().coerceIn(0.12f, 0.92f),
-                shape = enumOrDefault(o.optString("shape"), DotShape.CIRCLE),
-                gridLayout = enumOrDefault(o.optString("gridLayout"), GridLayout.SQUARE),
-                halftonePattern = enumOrDefault(o.optString("halftonePattern"), HalftonePattern.HORIZON),
-                wavePhase = o.optDouble("wavePhase", 0.35).toFloat().coerceIn(0f, 1f),
-                contrast = o.optDouble("contrast", 1.15).toFloat().coerceIn(0.4f, 2.2f),
-                accentDensity = o.optDouble("accentDensity", 0.02).toFloat().coerceIn(0f, 0.12f),
-                tiltReactive = o.optBoolean("tiltReactive", true),
-                touchRipple = o.optBoolean("touchRipple", true),
-                chargingPulse = o.optBoolean("chargingPulse", true),
-                ambientPulse = o.optBoolean("ambientPulse", true),
-                atmosphereSourceId = o.optString("atmosphereSourceId", AtmosphereSource.BRUTALIST_ARCH.id),
-                atmosphereCustomUri = if (o.has("atmosphereCustomUri")) o.optString("atmosphereCustomUri") else null,
-                atmosphereTint = enumOrDefault(o.optString("atmosphereTint"), AtmosphereTint.ORIGINAL),
-                atmosphereGlow = o.optDouble("atmosphereGlow", 0.35).toFloat().coerceIn(0f, 1f),
-                atmosphereBrightness = o.optDouble("atmosphereBrightness", 1.15).toFloat().coerceIn(0.5f, 1.8f),
-                backgroundColor = o.optInt("backgroundColor", 0xFF000000.toInt()),
-                dotColor = o.optInt("dotColor", 0xFF222222.toInt()),
-                accentColor = o.optInt("accentColor", 0xFFD71921.toInt()),
-                paletteId = o.optString("paletteId", "cyber_crimson"),
-                seed = o.optInt("seed", 101),
-                memoryTrailConfig = o.optJSONObject("memoryTrailConfig")
-                    ?.let { MemoryTrailConfig.fromJsonObject(it) }
-                    ?: MemoryTrailConfig(),
-                memoryPoints = if (o.has("memoryPoints")) {
-                    MemoryPoint.listFromJson(o.optString("memoryPoints"))
+        const val MAX_CONFIG_JSON_LENGTH = 128 * 1024
+        const val MAX_IDENTIFIER_LENGTH = 64
+        const val MAX_CUSTOM_URI_LENGTH = 2048
+
+        fun sanitizeIdentifier(raw: String?, fallback: String): String {
+            if (raw.isNullOrBlank()) return fallback
+            val cleaned = raw.trim().take(MAX_IDENTIFIER_LENGTH)
+            return if (cleaned.isNotEmpty() && cleaned.all { it.isLetterOrDigit() || it == '_' || it == '-' }) {
+                cleaned
+            } else {
+                fallback
+            }
+        }
+
+        fun sanitizeCustomUri(raw: String?): String? {
+            if (raw.isNullOrBlank() || raw.length > MAX_CUSTOM_URI_LENGTH) return null
+            val trimmed = raw.trim()
+            if (trimmed.equals("null", ignoreCase = true)) return null
+            if (trimmed.any { it.code < 0x20 || it.code == 0x7F }) return null
+            if (!trimmed.startsWith("content://", ignoreCase = true)) return null
+            return trimmed
+        }
+
+        fun fromJson(json: String): DotConfig {
+            if (json.length > MAX_CONFIG_JSON_LENGTH) return DotConfig()
+            return runCatching {
+                val o = JSONObject(json)
+                val rawUri = if (o.has("atmosphereCustomUri") && !o.isNull("atmosphereCustomUri")) {
+                    o.optString("atmosphereCustomUri")
                 } else {
-                    emptyList()
-                },
-                calendarLayout = enumOrDefault(o.optString("calendarLayout"), CalendarLayout.GRID),
-                calendarHighlightToday = o.optBoolean("calendarHighlightToday", true),
-                calendarShowLabel = o.optBoolean("calendarShowLabel", true),
-                calendarAccentFill = o.optBoolean("calendarAccentFill", false),
-            )
-        }.getOrDefault(DotConfig())
+                    null
+                }
+                DotConfig(
+                    style = enumOrDefault(o.optString("style"), DotStyle.STATIC_MATRIX),
+                    spacingDp = MemoryPoint.safeFiniteFloat(o.optDouble("spacingDp", 16.0), 16f, 8f, 38f),
+                    dotSizeRatio = MemoryPoint.safeFiniteFloat(o.optDouble("dotSizeRatio", 0.30), 0.30f, 0.12f, 0.92f),
+                    shape = enumOrDefault(o.optString("shape"), DotShape.CIRCLE),
+                    gridLayout = enumOrDefault(o.optString("gridLayout"), GridLayout.SQUARE),
+                    halftonePattern = enumOrDefault(o.optString("halftonePattern"), HalftonePattern.HORIZON),
+                    wavePhase = MemoryPoint.safeFiniteFloat(o.optDouble("wavePhase", 0.35), 0.35f, 0f, 1f),
+                    contrast = MemoryPoint.safeFiniteFloat(o.optDouble("contrast", 1.15), 1.15f, 0.4f, 2.2f),
+                    accentDensity = MemoryPoint.safeFiniteFloat(o.optDouble("accentDensity", 0.02), 0.02f, 0f, 0.12f),
+                    tiltReactive = o.optBoolean("tiltReactive", true),
+                    touchRipple = o.optBoolean("touchRipple", true),
+                    chargingPulse = o.optBoolean("chargingPulse", true),
+                    ambientPulse = o.optBoolean("ambientPulse", true),
+                    atmosphereSourceId = sanitizeIdentifier(
+                        o.optString("atmosphereSourceId"),
+                        AtmosphereSource.BRUTALIST_ARCH.id,
+                    ),
+                    atmosphereCustomUri = sanitizeCustomUri(rawUri),
+                    atmosphereTint = enumOrDefault(o.optString("atmosphereTint"), AtmosphereTint.ORIGINAL),
+                    atmosphereGlow = MemoryPoint.safeFiniteFloat(o.optDouble("atmosphereGlow", 0.35), 0.35f, 0f, 1f),
+                    atmosphereBrightness = MemoryPoint.safeFiniteFloat(o.optDouble("atmosphereBrightness", 1.15), 1.15f, 0.5f, 1.8f),
+                    backgroundColor = o.optInt("backgroundColor", 0xFF000000.toInt()),
+                    dotColor = o.optInt("dotColor", 0xFF222222.toInt()),
+                    accentColor = o.optInt("accentColor", 0xFFD71921.toInt()),
+                    paletteId = sanitizeIdentifier(o.optString("paletteId"), "cyber_crimson"),
+                    seed = o.optInt("seed", 101),
+                    memoryTrailConfig = o.optJSONObject("memoryTrailConfig")
+                        ?.let { MemoryTrailConfig.fromJsonObject(it) }
+                        ?: MemoryTrailConfig(),
+                    memoryPoints = if (o.has("memoryPoints") && !o.isNull("memoryPoints")) {
+                        MemoryPoint.listFromJson(o.optString("memoryPoints"))
+                    } else {
+                        emptyList()
+                    },
+                    calendarLayout = enumOrDefault(o.optString("calendarLayout"), CalendarLayout.GRID),
+                    calendarHighlightToday = o.optBoolean("calendarHighlightToday", true),
+                    calendarShowLabel = o.optBoolean("calendarShowLabel", true),
+                    calendarAccentFill = o.optBoolean("calendarAccentFill", false),
+                )
+            }.getOrDefault(DotConfig())
+        }
 
         private inline fun <reified T : Enum<T>> enumOrDefault(name: String, default: T): T =
             runCatching { enumValueOf<T>(name) }.getOrDefault(default)

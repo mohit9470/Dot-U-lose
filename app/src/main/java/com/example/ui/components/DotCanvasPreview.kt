@@ -175,7 +175,7 @@ private fun HomeScreenLegibilityOverlay(
     val fg = if (isDark) Color(0xFFF5F5F5) else Color(0xFF17191C)
     val subtleFg = fg.copy(alpha = 0.72f)
     val chipBg = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
-    val chipBorder = if (isDark) Color.White.copy(alpha = 0.18f) else Color.Black.copy(alpha = 0.12f)
+    val chipBorder = if (isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.12f)
     val accent = Color(config.accentColor)
 
     Column(
@@ -190,15 +190,14 @@ private fun HomeScreenLegibilityOverlay(
             modifier = Modifier.padding(top = 18.dp),
         ) {
             Text(
-                text = "THU · DEC 31",
-                style = MaterialTheme.typography.labelLarge,
+                text = "Thu · Dec 31",
+                style = com.example.ui.theme.DotTextRoles.TechnicalData,
                 color = subtleFg,
-                letterSpacing = 2.sp,
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = "09:41",
-                style = MaterialTheme.typography.displayLarge.copy(
+                style = com.example.ui.theme.DotTextRoles.Display.copy(
                     fontSize = 64.sp,
                     lineHeight = 66.sp,
                     fontWeight = FontWeight.Medium,
@@ -209,9 +208,9 @@ private fun HomeScreenLegibilityOverlay(
             Spacer(modifier = Modifier.height(14.dp))
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(100.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(chipBg)
-                    .border(1.dp, chipBorder, RoundedCornerShape(100.dp))
+                    .border(1.dp, chipBorder, RoundedCornerShape(12.dp))
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -223,8 +222,8 @@ private fun HomeScreenLegibilityOverlay(
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
-                    text = "${(battery.level * 100).toInt()}% · Focus Mode",
-                    style = MaterialTheme.typography.labelMedium,
+                    text = "${(battery.level * 100).toInt()}% · Focus",
+                    style = com.example.ui.theme.DotTextRoles.TechnicalData,
                     color = fg,
                 )
             }
@@ -233,9 +232,9 @@ private fun HomeScreenLegibilityOverlay(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(26.dp))
+                .clip(RoundedCornerShape(22.dp))
                 .background(chipBg)
-                .border(1.dp, chipBorder, RoundedCornerShape(26.dp))
+                .border(1.dp, chipBorder, RoundedCornerShape(22.dp))
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
@@ -260,7 +259,7 @@ private fun OverlayAppIcon(
         Box(
             modifier = Modifier
                 .size(44.dp)
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(14.dp))
                 .background(circleBg),
             contentAlignment = Alignment.Center,
         ) {
@@ -274,8 +273,8 @@ private fun OverlayAppIcon(
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = tint.copy(alpha = 0.85f),
+            style = com.example.ui.theme.DotTextRoles.Label,
+            color = tint.copy(alpha = 0.88f),
             maxLines = 1,
         )
     }

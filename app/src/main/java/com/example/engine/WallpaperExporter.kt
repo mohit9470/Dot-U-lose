@@ -77,10 +77,18 @@ object WallpaperExporter {
                 bitmap.recycle()
             }
             ExportResult.Success("Applied to ${target.label}")
-        }.getOrElse { error ->
-            ExportResult.Failure(error.localizedMessage ?: "Could not apply wallpaper")
+        }.getOrElse {
+            ExportResult.Failure("Could not apply wallpaper")
         }
     }
+
+    internal fun sanitizeExportLabel(label: String): String =
+        label.lowercase()
+            .replace(Regex("[^a-z0-9]+"), "_")
+            .trim('_')
+            .take(40)
+            .trim('_')
+            .ifEmpty { "matrix" }
 
     suspend fun savePngToGallery(
         context: Context,
@@ -89,8 +97,11 @@ object WallpaperExporter {
     ): ExportResult = withContext(Dispatchers.IO) {
         runCatching {
             val bitmap = renderHighResBitmap(context, config)
-            val safeName = label.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifEmpty { "matrix" }
+            val safeName = sanitizeExportLabel(label)
             val filename = "dotmatrix_${safeName}_${System.currentTimeMillis()}.png"
+            val resolver = context.contentResolver
+            var insertedUri: android.net.Uri? = null
+            var committed = false
             try {
                 val values = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, filename)
@@ -100,23 +111,33 @@ object WallpaperExporter {
                         put(MediaStore.Images.Media.IS_PENDING, 1)
                     }
                 }
-                val resolver = context.contentResolver
                 val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                     ?: return@runCatching ExportResult.Failure("Unable to create image entry")
-                resolver.openOutputStream(uri)?.use { out ->
+                insertedUri = uri
+
+                val wrote = resolver.openOutputStream(uri)?.use { out ->
                     bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                } ?: false
+
+                if (!wrote) {
+                    return@runCatching ExportResult.Failure("Could not write PNG image")
                 }
+
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     values.clear()
                     values.put(MediaStore.Images.Media.IS_PENDING, 0)
                     resolver.update(uri, values, null, null)
                 }
+                committed = true
             } finally {
-                bitmap.recycle()
+                if (!committed && insertedUri != null) {
+                    runCatching { resolver.delete(insertedUri, null, null) }
+                }
+                if (!bitmap.isRecycled) bitmap.recycle()
             }
             ExportResult.Success("Saved PNG to Pictures/DotMatrix")
-        }.getOrElse { error ->
-            ExportResult.Failure(error.localizedMessage ?: "Could not save PNG")
+        }.getOrElse {
+            ExportResult.Failure("Could not save PNG")
         }
     }
 

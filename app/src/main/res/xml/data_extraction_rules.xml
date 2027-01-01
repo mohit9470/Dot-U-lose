@@ -1,19 +1,19 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
--->
+<?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
+    <!-- Exclude local-only wallpaper config, Memory Trail patterns, and Room vault
+         (which may store device-local content:// photo URIs) from cloud backup and device transfer. -->
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <exclude domain="sharedpref" path="dotmatrix_active_wallpaper.xml" />
+        <exclude domain="sharedpref" path="dotmatrix_memory_trail.xml" />
+        <exclude domain="database" path="dotmatrix_local.db" />
+        <exclude domain="database" path="dotmatrix_local.db-wal" />
+        <exclude domain="database" path="dotmatrix_local.db-shm" />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <exclude domain="sharedpref" path="dotmatrix_active_wallpaper.xml" />
+        <exclude domain="sharedpref" path="dotmatrix_memory_trail.xml" />
+        <exclude domain="database" path="dotmatrix_local.db" />
+        <exclude domain="database" path="dotmatrix_local.db-wal" />
+        <exclude domain="database" path="dotmatrix_local.db-shm" />
     </device-transfer>
-    -->
 </data-extraction-rules>

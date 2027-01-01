@@ -12,6 +12,7 @@ import android.hardware.display.DisplayManager
 import android.os.BatteryManager
 import android.view.Display
 import android.view.Surface
+import androidx.core.content.ContextCompat
 import kotlin.math.abs
 
 data class TiltReading(
@@ -54,8 +55,10 @@ class TiltMonitor(
     }
 
     override fun onSensorChanged(event: SensorEvent) {
+        if (event.values.size < 2) return
         val rawX = event.values[0] / SensorManager.GRAVITY_EARTH
         val rawY = event.values[1] / SensorManager.GRAVITY_EARTH
+        if (!rawX.isFinite() || !rawY.isFinite()) return
         val rotation = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: Surface.ROTATION_0
 
         val (mappedX, mappedY) = when (rotation) {
@@ -96,7 +99,12 @@ class BatteryMonitor(
     fun start() {
         if (registered) return
         val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
-        val sticky = context.registerReceiver(receiver, filter)
+        val sticky = ContextCompat.registerReceiver(
+            context,
+            receiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         sticky?.let { onUpdate(parseIntent(it)) }
         registered = true
     }

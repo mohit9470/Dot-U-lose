@@ -39,13 +39,26 @@ data class MemoryPoint(
     }
 
     companion object {
+        fun safeFiniteFloat(value: Double, fallback: Float, min: Float, max: Float): Float {
+            if (!value.isFinite()) return fallback
+            val f = value.toFloat()
+            return if (f.isFinite()) f.coerceIn(min, max) else fallback
+        }
+
+        fun safeFiniteFloat(value: Float, fallback: Float, min: Float, max: Float): Float =
+            if (value.isFinite()) value.coerceIn(min, max) else fallback
+
+        const val MAX_POINTS_JSON_LENGTH = 64 * 1024
+        const val MIN_RETAINED_POINTS = 4
+        const val MAX_RETAINED_POINTS = 64
+
         fun fromJson(o: JSONObject): MemoryPoint = MemoryPoint(
             id = o.optLong("id", System.nanoTime()),
-            xFraction = o.optDouble("x", 0.5).toFloat().coerceIn(0f, 1f),
-            yFraction = o.optDouble("y", 0.5).toFloat().coerceIn(0f, 1f),
+            xFraction = safeFiniteFloat(o.optDouble("x", 0.5), 0.5f, 0f, 1f),
+            yFraction = safeFiniteFloat(o.optDouble("y", 0.5), 0.5f, 0f, 1f),
             colorInt = o.optInt("color", 0xFFD71921.toInt()),
-            intensity = o.optDouble("intensity", 0.72).toFloat().coerceIn(0.1f, 1f),
-            clusterSize = o.optDouble("size", 0.55).toFloat().coerceIn(0.15f, 1f),
+            intensity = safeFiniteFloat(o.optDouble("intensity", 0.72), 0.72f, 0.1f, 1f),
+            clusterSize = safeFiniteFloat(o.optDouble("size", 0.55), 0.55f, 0.15f, 1f),
             seed = o.optInt("seed", 1),
             clusterStyle = runCatching {
                 MemoryClusterStyle.valueOf(o.optString("style", MemoryClusterStyle.ORBITAL.name))
@@ -54,17 +67,24 @@ data class MemoryPoint(
         )
 
         fun listToJson(points: List<MemoryPoint>): String {
+            val capped = if (points.size > MAX_RETAINED_POINTS) {
+                points.takeLast(MAX_RETAINED_POINTS)
+            } else {
+                points
+            }
             val arr = JSONArray()
-            for (point in points) arr.put(point.toJson())
+            for (point in capped) arr.put(point.toJson())
             return arr.toString()
         }
 
         fun listFromJson(raw: String?): List<MemoryPoint> {
-            if (raw.isNullOrBlank()) return emptyList()
+            if (raw.isNullOrBlank() || raw.length > MAX_POINTS_JSON_LENGTH) return emptyList()
             return runCatching {
                 val arr = JSONArray(raw)
-                buildList(arr.length()) {
-                    for (i in 0 until arr.length()) {
+                val total = arr.length()
+                val startIdx = (total - MAX_RETAINED_POINTS).coerceAtLeast(0)
+                buildList((total - startIdx).coerceAtLeast(0)) {
+                    for (i in startIdx until total) {
                         val obj = arr.optJSONObject(i) ?: continue
                         add(fromJson(obj))
                     }
@@ -86,10 +106,10 @@ data class MemoryTrailConfig(
 ) {
     fun toJsonObject(): JSONObject = JSONObject().apply {
         put("enabled", enabled)
-        put("intensity", intensity.toDouble())
-        put("clusterSize", clusterSize.toDouble())
-        put("opacity", opacity.toDouble())
-        put("maxPatterns", maxPatterns)
+        put("intensity", MemoryPoint.safeFiniteFloat(intensity, 0.72f, 0.15f, 1f).toDouble())
+        put("clusterSize", MemoryPoint.safeFiniteFloat(clusterSize, 0.55f, 0.2f, 1f).toDouble())
+        put("opacity", MemoryPoint.safeFiniteFloat(opacity, 0.85f, 0.15f, 1f).toDouble())
+        put("maxPatterns", maxPatterns.coerceIn(MemoryPoint.MIN_RETAINED_POINTS, MemoryPoint.MAX_RETAINED_POINTS))
         put("glowEnabled", glowEnabled)
         put("useAccentColor", useAccentColor)
         put("clusterStyle", clusterStyle.name)
@@ -98,12 +118,17 @@ data class MemoryTrailConfig(
     fun toJson(): String = toJsonObject().toString()
 
     companion object {
+        const val MAX_CONFIG_JSON_LENGTH = 4 * 1024
+
         fun fromJsonObject(o: JSONObject): MemoryTrailConfig = MemoryTrailConfig(
             enabled = o.optBoolean("enabled", false),
-            intensity = o.optDouble("intensity", 0.72).toFloat().coerceIn(0.15f, 1f),
-            clusterSize = o.optDouble("clusterSize", 0.55).toFloat().coerceIn(0.2f, 1f),
-            opacity = o.optDouble("opacity", 0.85).toFloat().coerceIn(0.15f, 1f),
-            maxPatterns = o.optInt("maxPatterns", 24).coerceIn(4, 64),
+            intensity = MemoryPoint.safeFiniteFloat(o.optDouble("intensity", 0.72), 0.72f, 0.15f, 1f),
+            clusterSize = MemoryPoint.safeFiniteFloat(o.optDouble("clusterSize", 0.55), 0.55f, 0.2f, 1f),
+            opacity = MemoryPoint.safeFiniteFloat(o.optDouble("opacity", 0.85), 0.85f, 0.15f, 1f),
+            maxPatterns = o.optInt("maxPatterns", 24).coerceIn(
+                MemoryPoint.MIN_RETAINED_POINTS,
+                MemoryPoint.MAX_RETAINED_POINTS,
+            ),
             glowEnabled = o.optBoolean("glowEnabled", true),
             useAccentColor = o.optBoolean("useAccentColor", true),
             clusterStyle = runCatching {
@@ -112,7 +137,7 @@ data class MemoryTrailConfig(
         )
 
         fun fromJson(raw: String?): MemoryTrailConfig {
-            if (raw.isNullOrBlank()) return MemoryTrailConfig()
+            if (raw.isNullOrBlank() || raw.length > MAX_CONFIG_JSON_LENGTH) return MemoryTrailConfig()
             return runCatching { fromJsonObject(JSONObject(raw)) }.getOrDefault(MemoryTrailConfig())
         }
     }
@@ -240,21 +265,26 @@ object MemoryTrailGenerator {
         yFraction: Float,
         config: DotConfig,
         nowMs: Long = System.currentTimeMillis(),
-        uniqueId: Long = nowMs xor ((xFraction * 10000f).toLong() shl 16) xor (yFraction * 10000f).toLong(),
+        uniqueId: Long? = null,
     ): MemoryPoint {
+        val safeX = MemoryPoint.safeFiniteFloat(xFraction, 0.5f, 0f, 1f)
+        val safeY = MemoryPoint.safeFiniteFloat(yFraction, 0.5f, 0f, 1f)
         val trail = config.memoryTrailConfig
+        val safeIntensity = MemoryPoint.safeFiniteFloat(trail.intensity, 0.72f, 0.1f, 1f)
+        val safeSize = MemoryPoint.safeFiniteFloat(trail.clusterSize, 0.55f, 0.15f, 1f)
+        val resolvedId = uniqueId ?: (nowMs xor ((safeX * 10000f).toLong() shl 16) xor (safeY * 10000f).toLong())
         val colorInt = if (trail.useAccentColor) config.accentColor else config.dotColor
-        val seed = ((xFraction * 9973f).toInt() * 31) xor
-            ((yFraction * 7919f).toInt() * 17) xor
+        val seed = ((safeX * 9973f).toInt() * 31) xor
+            ((safeY * 7919f).toInt() * 17) xor
             ((nowMs and 0xFFFFL).toInt() * 13) xor
             config.seed
         return MemoryPoint(
-            id = uniqueId,
-            xFraction = xFraction.coerceIn(0f, 1f),
-            yFraction = yFraction.coerceIn(0f, 1f),
+            id = resolvedId,
+            xFraction = safeX,
+            yFraction = safeY,
             colorInt = colorInt,
-            intensity = trail.intensity,
-            clusterSize = trail.clusterSize,
+            intensity = safeIntensity,
+            clusterSize = safeSize,
             seed = seed,
             clusterStyle = trail.clusterStyle,
             timestampMs = nowMs,

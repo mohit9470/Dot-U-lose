@@ -16,11 +16,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -28,16 +26,12 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,15 +39,22 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.DotPresetEntity
 import com.example.engine.AtmosphereSourceBitmap
 import com.example.model.TelemetryCalculator
-import com.example.ui.components.DotMatrixBrandMark
+import com.example.ui.components.ConfirmDeleteDialog
+import com.example.ui.components.DotFilterChip
+import com.example.ui.components.DotIconButton
+import com.example.ui.components.DotPrimaryButton
 import com.example.ui.components.MiniDotThumbnail
+import com.example.ui.theme.DotRadius
+import com.example.ui.theme.DotSize
+import com.example.ui.theme.DotSpacing
+import com.example.ui.theme.DotTextRoles
+import com.example.ui.theme.LocalDotChrome
 import java.util.Locale
 
 @Composable
@@ -69,6 +70,9 @@ fun SavedScreen(
     onGoToStudio: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val chrome = LocalDotChrome.current
+    var pendingDelete by remember { mutableStateOf<DotPresetEntity?>(null) }
+
     val displayed = remember(presets, favoritesOnly) {
         if (favoritesOnly) presets.filter { it.isFavorite } else presets
     }
@@ -76,41 +80,36 @@ fun SavedScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = DotSpacing.ScreenMarginCompact),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 12.dp, bottom = 10.dp),
+                .padding(top = DotSpacing.Space4, bottom = DotSpacing.Space3),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                DotMatrixBrandMark()
                 Text(
-                    text = "Saved Vault",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    text = "Vault",
+                    style = DotTextRoles.Heading1,
+                    color = chrome.onSurface,
+                )
+                Text(
+                    text = if (presets.isEmpty()) "Local saved compositions"
+                    else "${displayed.size} saved locally",
+                    style = DotTextRoles.Supporting.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal),
+                    color = chrome.onSurfaceSecondary,
                 )
             }
             if (presets.isNotEmpty()) {
-                FilterChip(
+                DotFilterChip(
+                    label = "Favorites",
                     selected = favoritesOnly,
+                    useAccentWhenSelected = true,
+                    leadingIcon = if (favoritesOnly) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     onClick = { onToggleFavoritesOnly(!favoritesOnly) },
-                    label = { Text("Favorites") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = if (favoritesOnly) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        selectedLeadingIconColor = MaterialTheme.colorScheme.primary,
-                    ),
-                    modifier = Modifier.testTag("saved_favorites_filter"),
+                    testTag = "saved_favorites_filter",
                 )
             }
         }
@@ -130,52 +129,66 @@ fun SavedScreen(
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 156.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(top = 6.dp, bottom = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(DotSpacing.Space4),
+                verticalArrangement = Arrangement.spacedBy(DotSpacing.Space5),
+                contentPadding = PaddingValues(top = DotSpacing.Space2, bottom = DotSpacing.Space6),
                 modifier = Modifier.weight(1f),
             ) {
                 items(displayed, key = { it.id }) { entity ->
-                    SavedPresetCard(
+                    SavedArtworkTile(
                         entity = entity,
                         atmosphereCache = atmosphereCache,
                         onOpen = { onOpenPreset(entity) },
                         onToggleFavorite = { onToggleFavorite(entity) },
                         onDuplicate = { onDuplicate(entity) },
-                        onDelete = { onDelete(entity) },
+                        onRequestDelete = { pendingDelete = entity },
                     )
                 }
             }
         }
     }
+
+    pendingDelete?.let { entity ->
+        ConfirmDeleteDialog(
+            presetName = entity.name,
+            onConfirm = {
+                onDelete(entity)
+                pendingDelete = null
+            },
+            onDismiss = { pendingDelete = null },
+        )
+    }
 }
 
 @Composable
-private fun SavedPresetCard(
+private fun SavedArtworkTile(
     entity: DotPresetEntity,
     atmosphereCache: Map<String, AtmosphereSourceBitmap>,
     onOpen: () -> Unit,
     onToggleFavorite: () -> Unit,
     onDuplicate: () -> Unit,
-    onDelete: () -> Unit,
+    onRequestDelete: () -> Unit,
 ) {
+    val chrome = LocalDotChrome.current
     val config = remember(entity.configJson) { entity.toConfig() }
     val telemetry = remember(config) { TelemetryCalculator.compute(config) }
-    val offText = String.format(Locale.US, "%.0f%% OFF", telemetry.amoledOffPercent)
+    val isDarkBg = TelemetryCalculator.isDarkColor(config.backgroundColor)
+    val offText = String.format(Locale.US, "%.0f%% off", telemetry.amoledOffPercent)
+    val artShape = RoundedCornerShape(DotRadius.MD)
 
     Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
+            .fillMaxWidth()
             .clickable(onClick = onOpen)
             .testTag("saved_card_${entity.id}"),
+        verticalArrangement = Arrangement.spacedBy(DotSpacing.Space1),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(0.84f)
-                .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)),
+                .aspectRatio(0.76f)
+                .clip(artShape)
+                .border(DotSize.Hairline, chrome.divider, artShape),
         ) {
             MiniDotThumbnail(
                 config = config,
@@ -185,45 +198,37 @@ private fun SavedPresetCard(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(8.dp)
-                    .clip(RoundedCornerShape(100.dp))
-                    .background(Color.Black.copy(alpha = 0.64f))
+                    .padding(DotSpacing.Space2)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (isDarkBg) Color(0xFF0A0E14).copy(alpha = 0.68f) else Color(0xFFF6F2EA).copy(alpha = 0.80f))
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
                 Text(
                     text = offText,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
+                    style = DotTextRoles.TechnicalData,
+                    color = if (isDarkBg) Color(0xFFF3F5F7) else Color(0xFF1B2026),
                 )
             }
-            IconButton(
+            DotIconButton(
+                icon = if (entity.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                contentDescription = stringResource(R.string.cd_toggle_favorite),
                 onClick = onToggleFavorite,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(4.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.56f))
-                    .testTag("saved_fav_${entity.id}"),
-            ) {
-                Icon(
-                    imageVector = if (entity.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = stringResource(R.string.cd_toggle_favorite),
-                    tint = if (entity.isFavorite) MaterialTheme.colorScheme.primary else Color.White,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
+                overArtwork = true,
+                darkArtwork = isDarkBg,
+                tint = if (entity.isFavorite) chrome.accent else null,
+                iconSize = 18.dp,
+                testTag = "saved_fav_${entity.id}",
+                modifier = Modifier.align(Alignment.TopEnd),
+            )
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 6.dp),
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = entity.name,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onSurface,
+                style = DotTextRoles.Title,
+                color = chrome.onSurface,
                 maxLines = 1,
+                modifier = Modifier.padding(top = 4.dp),
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -232,32 +237,27 @@ private fun SavedPresetCard(
             ) {
                 Text(
                     text = config.style.label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = DotTextRoles.Supporting.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Normal),
+                    color = chrome.onSurfaceSecondary,
+                    maxLines = 1,
                 )
                 Row {
-                    IconButton(
+                    DotIconButton(
+                        icon = Icons.Rounded.ContentCopy,
+                        contentDescription = stringResource(R.string.action_duplicate),
                         onClick = onDuplicate,
-                        modifier = Modifier.testTag("saved_dup_${entity.id}"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ContentCopy,
-                            contentDescription = stringResource(R.string.action_duplicate),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                    IconButton(
-                        onClick = onDelete,
-                        modifier = Modifier.testTag("saved_del_${entity.id}"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = stringResource(R.string.cd_delete_preset),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
+                        tint = chrome.onSurfaceSecondary,
+                        iconSize = 17.dp,
+                        testTag = "saved_dup_${entity.id}",
+                    )
+                    DotIconButton(
+                        icon = Icons.Rounded.DeleteOutline,
+                        contentDescription = stringResource(R.string.cd_delete_preset),
+                        onClick = onRequestDelete,
+                        tint = chrome.onSurfaceSecondary,
+                        iconSize = 18.dp,
+                        testTag = "saved_del_${entity.id}",
+                    )
                 }
             }
         }
@@ -270,67 +270,52 @@ private fun SavedEmptyState(
     onAction: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val accent = MaterialTheme.colorScheme.primary
-    val dot = MaterialTheme.colorScheme.outline
+    val chrome = LocalDotChrome.current
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 28.dp),
+            .padding(horizontal = DotSpacing.Space6),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Minimal dot-matrix emblem illustration
-        Canvas(modifier = Modifier.size(112.dp)) {
+        Canvas(modifier = Modifier.size(96.dp)) {
             val cols = 5
             val step = size.width / (cols + 1)
             for (r in 0 until cols) {
                 for (c in 0 until cols) {
                     val isCenter = (r == 2 && c == 2)
                     val isAccent = isCenter || (r == 1 && c == 3) || (r == 3 && c == 1)
-                    val rad = if (isCenter) step * 0.28f else if (isAccent) step * 0.21f else step * 0.14f
+                    val rad = if (isCenter) step * 0.28f else if (isAccent) step * 0.20f else step * 0.13f
                     drawCircle(
-                        color = if (isAccent) accent else dot,
+                        color = if (isAccent) chrome.accent else chrome.onSurfaceSecondary.copy(alpha = 0.28f),
                         radius = rad,
                         center = Offset((c + 1) * step, (r + 1) * step),
                     )
                 }
             }
         }
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(DotSpacing.Space5))
         Text(
-            text = if (isFiltered) "No Favorite Presets" else stringResource(R.string.empty_saved_title),
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            text = if (isFiltered) "No favorite presets" else stringResource(R.string.empty_saved_title),
+            style = DotTextRoles.Heading2,
+            color = chrome.onSurface,
             textAlign = TextAlign.Center,
         )
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(DotSpacing.Space2))
         Text(
             text = if (isFiltered) "Tap the heart icon on any saved preset to pin it here."
             else stringResource(R.string.empty_saved_subtitle),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = DotTextRoles.BodyMedium,
+            color = chrome.onSurfaceSecondary,
             textAlign = TextAlign.Center,
         )
-        Spacer(modifier = Modifier.height(22.dp))
-        Button(
+        Spacer(modifier = Modifier.height(DotSpacing.Space6))
+        DotPrimaryButton(
+            label = if (isFiltered) "Show all" else stringResource(R.string.empty_saved_cta),
+            leadingIcon = Icons.Rounded.Tune,
             onClick = onAction,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            ),
-            modifier = Modifier.testTag("empty_saved_cta_button"),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Tune,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = if (isFiltered) "Show All" else stringResource(R.string.empty_saved_cta),
-                style = MaterialTheme.typography.labelLarge,
-            )
-        }
+            testTag = "empty_saved_cta_button",
+        )
     }
 }

@@ -42,15 +42,17 @@ class DotRepository(
     }
 
     suspend fun savePreset(name: String, config: DotConfig): SavePresetOutcome {
-        val json = config.toJson()
+        val normalized = normalizeConfig(config)
+        val json = normalized.toJson()
         val existing = dao.findByConfigJson(json)
         if (existing != null) {
             return SavePresetOutcome.AlreadyExists(existing)
         }
+        val cleanName = sanitizePresetName(name, "${normalized.style.label} Matrix")
         val id = dao.insert(
             DotPresetEntity(
-                name = name.trim().ifEmpty { "${config.style.label} Matrix" },
-                styleName = config.style.name,
+                name = cleanName,
+                styleName = normalized.style.name,
                 configJson = json,
             ),
         )
@@ -65,12 +67,44 @@ class DotRepository(
         dao.deleteById(id)
     }
 
-    suspend fun duplicatePreset(entity: DotPresetEntity): Long = dao.insert(
-        entity.copy(
-            id = 0L,
-            name = "${entity.name} Copy",
-            isFavorite = false,
-            createdAt = System.currentTimeMillis(),
-        ),
-    )
+    suspend fun duplicatePreset(entity: DotPresetEntity): Long {
+        val copyName = sanitizePresetName("${entity.name} Copy", "Preset Copy")
+        return dao.insert(
+            entity.copy(
+                id = 0L,
+                name = copyName,
+                isFavorite = false,
+                createdAt = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    suspend fun isCustomUriReferenced(uri: String): Boolean =
+        dao.getAllConfigJsons().any { raw -> DotConfig.fromJson(raw).atmosphereCustomUri == uri }
+
+    private fun normalizeConfig(config: DotConfig): DotConfig {
+        val cap = config.memoryTrailConfig.maxPatterns.coerceIn(
+            com.example.model.MemoryPoint.MIN_RETAINED_POINTS,
+            com.example.model.MemoryPoint.MAX_RETAINED_POINTS,
+        )
+        return config.copy(
+            atmosphereCustomUri = DotConfig.sanitizeCustomUri(config.atmosphereCustomUri),
+            memoryPoints = if (config.memoryPoints.size > cap) config.memoryPoints.takeLast(cap) else config.memoryPoints,
+        )
+    }
+
+    companion object {
+        const val MAX_PRESET_NAME_LENGTH = 48
+
+        fun sanitizePresetName(raw: String, fallback: String): String {
+            val cleaned = raw
+                .map { ch -> if (ch.code < 0x20 || ch.code == 0x7F) ' ' else ch }
+                .joinToString("")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+                .take(MAX_PRESET_NAME_LENGTH)
+                .trim()
+            return cleaned.ifEmpty { fallback.take(MAX_PRESET_NAME_LENGTH) }
+        }
+    }
 }

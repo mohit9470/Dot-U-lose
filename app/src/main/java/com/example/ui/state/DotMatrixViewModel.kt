@@ -197,16 +197,27 @@ class DotMatrixViewModel(application: Application) : AndroidViewModel(applicatio
         it.copy(calendarAccentFill = enabled)
     }
 
-    fun updateAtmosphereSource(source: AtmosphereSource) = mutateConfig {
-        it.copy(
-            style = DotStyle.ATMOSPHERE_PHOTO,
-            atmosphereSourceId = source.id,
-            atmosphereCustomUri = null,
-        )
+    fun updateAtmosphereSource(source: AtmosphereSource) {
+        val previousUri = _uiState.value.config.atmosphereCustomUri
+        mutateConfig {
+            it.copy(
+                style = DotStyle.ATMOSPHERE_PHOTO,
+                atmosphereSourceId = source.id,
+                atmosphereCustomUri = null,
+            )
+        }
+        if (previousUri != null) {
+            releaseUriPermissionIfUnused(previousUri)
+        }
     }
 
     fun updateCustomPhotoUri(uri: Uri) {
+        if (!AtmosphereProcessor.isAllowedImageUri(context, uri)) {
+            _messages.tryEmit("Selected file is not a supported image")
+            return
+        }
         val uriString = uri.toString()
+        val previousUri = _uiState.value.config.atmosphereCustomUri
         runCatching {
             context.contentResolver.takePersistableUriPermission(
                 uri,
@@ -218,6 +229,25 @@ class DotMatrixViewModel(application: Application) : AndroidViewModel(applicatio
                 style = DotStyle.ATMOSPHERE_PHOTO,
                 atmosphereCustomUri = uriString,
             )
+        }
+        if (previousUri != null && previousUri != uriString) {
+            releaseUriPermissionIfUnused(previousUri)
+        }
+    }
+
+    private fun releaseUriPermissionIfUnused(uriString: String) {
+        viewModelScope.launch {
+            val stillReferenced = runCatching {
+                repository.isCustomUriReferenced(uriString)
+            }.getOrDefault(true)
+            if (!stillReferenced && _uiState.value.config.atmosphereCustomUri != uriString) {
+                runCatching {
+                    context.contentResolver.releasePersistableUriPermission(
+                        Uri.parse(uriString),
+                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                }
+            }
         }
     }
 
@@ -318,6 +348,7 @@ class DotMatrixViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun recordMemoryTouch(xFraction: Float, yFraction: Float) {
+        if (!xFraction.isFinite() || !yFraction.isFinite()) return
         val current = _uiState.value.config
         if (!current.memoryTrailConfig.enabled) return
         val point = MemoryTrailGenerator.createPoint(
@@ -436,12 +467,13 @@ class DotMatrixViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun saveCurrentPreset(name: String) {
         val current = _uiState.value.config
+        val sanitizedDisplay = DotRepository.sanitizePresetName(name, _uiState.value.activePresetName)
         viewModelScope.launch {
             val outcome = repository.savePreset(name, current)
             _uiState.update {
                 it.copy(
                     showSaveDialog = false,
-                    activePresetName = name.trim().ifEmpty { it.activePresetName },
+                    activePresetName = sanitizedDisplay,
                 )
             }
             when (outcome) {
